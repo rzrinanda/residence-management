@@ -1,0 +1,363 @@
+---
+import AppShell from '../../layouts/AppShell.astro';
+import { createSupabaseServerClient } from '../../lib/supabase';
+import type { EmergencyContact } from '../api/admin/emergency-contacts';
+
+const { session } = Astro.locals;
+if (!session.profile) {
+  return Astro.redirect('/login');
+}
+if (session.profile.role !== 'admin') {
+  return Astro.redirect('/');
+}
+
+const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
+const notice = Astro.url.searchParams.get('notice') ?? '';
+const errorMsg = Astro.url.searchParams.get('error') ?? '';
+
+interface AnnouncementRow {
+  id: string;
+  title: string;
+  body: string;
+  category: 'pengumuman' | 'berita' | 'kegiatan' | 'penting';
+  image_url: string | null;
+  is_pinned: boolean;
+  is_published: boolean;
+  created_at: string;
+}
+
+let announcements: AnnouncementRow[] = [];
+let emergencyContacts: EmergencyContact[] = [];
+let pendingCount = 0;
+
+if (supabase) {
+  const [annRes, settingsRes, regPendingRes, statusPendingRes] = await Promise.all([
+    supabase
+      .from('announcements')
+      .select('id, title, body, category, image_url, is_pinned, is_published, created_at')
+      .order('is_pinned', { ascending: false })
+      .order('created_at', { ascending: false })
+      .limit(50),
+    supabase.from('app_settings').select('emergency_contacts').eq('id', 1).maybeSingle(),
+    supabase
+      .from('registration_requests')
+      .select('*', { count: 'exact', head: true })
+      .eq('status', 'pending_approval'),
+    supabase
+      .from('house_status_requests')
+      .select('*', { count: 'exact', head: true })
+      .eq('status', 'pending'),
+  ]);
+
+  if (annRes.data) {
+    announcements = annRes.data as AnnouncementRow[];
+  }
+  if (Array.isArray(settingsRes.data?.emergency_contacts)) {
+    emergencyContacts = settingsRes.data.emergency_contacts as EmergencyContact[];
+  }
+  pendingCount = (regPendingRes.count ?? 0) + (statusPendingRes.count ?? 0);
+}
+
+const dateFmt = new Intl.DateTimeFormat('id-ID', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+});
+---
+
+<AppShell
+  title="Berita dan Nomor Darurat"
+  currentPath="/admin/berita"
+  profile={session.profile}
+  house={session.house}
+  pendingCount={pendingCount}
+>
+  <div class="space-y-7">
+    <header>
+      <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
+        Panel Pengurus GVUB LCS
+      </p>
+      <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
+        Berita Komplek dan Nomor Darurat
+      </h1>
+      <p class="text-sm text-brand-muted mt-1">
+        Kelola pengumuman yang tampil di Beranda warga serta daftar nomor darurat komplek.
+      </p>
+    </header>
+
+    {
+      notice && (
+        <div role="status" class="p-4 rounded-card bg-white border border-brand-forest text-sm text-brand-pine font-medium">
+          {notice}
+        </div>
+      )
+    }
+
+    {
+      errorMsg && (
+        <div role="alert" class="p-4 rounded-card bg-red-50 border border-brand-alert text-sm text-brand-alert font-medium">
+          {errorMsg}
+        </div>
+      )
+    }
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <!-- Create Announcement Form -->
+      <section class="lg:col-span-7 bg-white border border-brand-stone/70 rounded-card p-5" aria-labelledby="create-news-heading">
+        <h2 id="create-news-heading" class="text-lg font-bold text-brand-pine">
+          Tulis Berita atau Pengumuman Baru
+        </h2>
+
+        <form action="/api/admin/announcements" method="POST" enctype="multipart/form-data" class="mt-4 space-y-4">
+          <input type="hidden" name="action" value="create" />
+
+          <div>
+            <label for="news-title" class="block text-sm font-bold text-brand-pine mb-1">
+              Judul <span aria-hidden="true" class="text-brand-terracotta">*</span>
+            </label>
+            <input
+              id="news-title"
+              name="title"
+              type="text"
+              required
+              minlength="3"
+              maxlength="180"
+              placeholder="Contoh: Jadwal Kerja Bakti Lingkungan Minggu Ini"
+              class="w-full"
+            />
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label for="news-category" class="block text-sm font-bold text-brand-pine mb-1">
+                Kategori
+              </label>
+              <select id="news-category" name="category" class="w-full">
+                <option value="pengumuman">Pengumuman</option>
+                <option value="berita">Berita</option>
+                <option value="kegiatan">Kegiatan</option>
+                <option value="penting">Penting</option>
+              </select>
+            </div>
+            <div>
+              <label for="news-image" class="block text-sm font-bold text-brand-pine mb-1">
+                Foto Lampiran (opsional, maks 2 MB)
+              </label>
+              <input
+                id="news-image"
+                name="image_file"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                class="block w-full text-sm text-brand-pine file:mr-3 file:py-2 file:px-3 file:rounded-control file:border file:border-brand-forest file:bg-brand-cream file:text-brand-ink file:font-bold"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label for="news-body" class="block text-sm font-bold text-brand-pine mb-1">
+              Isi Informasi <span aria-hidden="true" class="text-brand-terracotta">*</span>
+            </label>
+            <textarea
+              id="news-body"
+              name="body"
+              rows="5"
+              required
+              minlength="5"
+              placeholder="Tuliskan detail informasi untuk seluruh warga GVUB LCS..."
+              class="w-full"
+            ></textarea>
+          </div>
+
+          <div class="flex items-center gap-2.5">
+            <input
+              id="news-pinned"
+              name="is_pinned"
+              type="checkbox"
+              class="w-5 h-5 rounded border-brand-stone"
+            />
+            <label for="news-pinned" class="text-sm font-semibold text-brand-pine">
+              Sematkan di posisi paling atas halaman Beranda
+            </label>
+          </div>
+
+          <button
+            type="submit"
+            data-loading-text="Menerbitkan..."
+            class="min-h-[48px] px-5 py-2.5 rounded-control bg-brand-forest text-white font-bold text-sm hover:bg-brand-ink"
+          >
+            Terbitkan Berita
+          </button>
+        </form>
+      </section>
+
+      <!-- Emergency Contacts Manager -->
+      <section class="lg:col-span-5 bg-white border border-brand-stone/70 rounded-card p-5 space-y-4" aria-labelledby="emergency-heading">
+        <div>
+          <h2 id="emergency-heading" class="text-lg font-bold text-brand-pine">
+            Nomor Darurat Komplek
+          </h2>
+          <p class="text-xs text-brand-muted mt-1">
+            Tampil di Beranda warga agar mudah dihubungi satu ketuk saat darurat.
+          </p>
+        </div>
+
+        <form action="/api/admin/emergency-contacts" method="POST" class="space-y-3">
+          <input type="hidden" name="action" value="add" />
+          <div>
+            <label for="em-label" class="block text-xs font-bold text-brand-pine mb-1">
+              Nama Layanan <span aria-hidden="true" class="text-brand-terracotta">*</span>
+            </label>
+            <input
+              id="em-label"
+              name="label"
+              type="text"
+              required
+              maxlength="80"
+              placeholder="Contoh: Pos Satpam Utama"
+              class="w-full"
+            />
+          </div>
+          <div>
+            <label for="em-phone" class="block text-xs font-bold text-brand-pine mb-1">
+              Nomor Telepon / WhatsApp <span aria-hidden="true" class="text-brand-terracotta">*</span>
+            </label>
+            <input
+              id="em-phone"
+              name="phone"
+              type="tel"
+              required
+              maxlength="30"
+              placeholder="Contoh: 081234567890"
+              class="w-full"
+            />
+          </div>
+          <div>
+            <label for="em-note" class="block text-xs font-bold text-brand-pine mb-1">
+              Keterangan Singkat (opsional)
+            </label>
+            <input
+              id="em-note"
+              name="note"
+              type="text"
+              maxlength="120"
+              placeholder="Contoh: Siaga 24 jam"
+              class="w-full"
+            />
+          </div>
+          <button
+            type="submit"
+            class="min-h-[46px] px-4 py-2 rounded-control border border-brand-forest bg-brand-cream text-brand-ink font-bold text-sm hover:bg-brand-forest hover:text-white"
+          >
+            Tambah Nomor Darurat
+          </button>
+        </form>
+
+        <div class="pt-3 border-t border-brand-stone/50 space-y-2">
+          {
+            emergencyContacts.length === 0 ? (
+              <p class="text-sm text-brand-muted">Belum ada nomor darurat tersimpan.</p>
+            ) : (
+              emergencyContacts.map((contact) => (
+                <div class="flex items-center justify-between gap-2 p-3 rounded-control bg-brand-cream/70 border border-brand-stone/50">
+                  <div class="min-w-0">
+                    <p class="text-sm font-bold text-brand-pine truncate">{contact.label}</p>
+                    <p class="text-xs font-semibold text-brand-ink">{contact.phone}</p>
+                    {contact.note && <p class="text-xs text-brand-muted">{contact.note}</p>}
+                  </div>
+                  <form action="/api/admin/emergency-contacts" method="POST">
+                    <input type="hidden" name="action" value="delete" />
+                    <input type="hidden" name="contact_id" value={contact.id} />
+                    <button
+                      type="submit"
+                      class="min-h-[44px] px-3 py-1.5 rounded-control border border-brand-stone bg-white text-xs font-semibold text-brand-muted hover:border-brand-alert hover:text-brand-alert"
+                    >
+                      Hapus
+                    </button>
+                  </form>
+                </div>
+              ))
+            )
+          }
+        </div>
+      </section>
+    </div>
+
+    <!-- Announcements List -->
+    <section aria-labelledby="news-list-heading" class="space-y-3">
+      <h2 id="news-list-heading" class="text-lg font-bold text-brand-pine">
+        Daftar Berita dan Pengumuman ({announcements.length})
+      </h2>
+
+      {
+        announcements.length === 0 ? (
+          <div class="bg-white border border-brand-stone/70 rounded-card p-5 text-sm text-brand-muted">
+            Belum ada berita yang diterbitkan. Gunakan formulir di atas untuk membuat pengumuman pertama.
+          </div>
+        ) : (
+          <div class="space-y-3">
+            {announcements.map((item) => (
+              <article class="bg-white border border-brand-stone/70 rounded-card p-4 sm:p-5 flex flex-col md:flex-row md:items-start md:justify-between gap-4">
+                <div class="space-y-1.5 min-w-0">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-control bg-brand-cream border border-brand-stone text-xs font-bold uppercase text-brand-pine">
+                      {item.category}
+                    </span>
+                    {item.is_pinned && (
+                      <span class="inline-flex items-center px-2.5 py-0.5 rounded-control bg-brand-terracotta text-white text-xs font-bold">
+                        Tersemat
+                      </span>
+                    )}
+                    {!item.is_published && (
+                      <span class="inline-flex items-center px-2.5 py-0.5 rounded-control bg-amber-100 text-amber-950 border border-amber-400 text-xs font-bold">
+                        Draf
+                      </span>
+                    )}
+                  </div>
+                  <h3 class="text-base font-extrabold text-brand-pine">{item.title}</h3>
+                  <p class="text-sm text-brand-muted whitespace-pre-line">{item.body}</p>
+                  <p class="text-xs text-brand-muted">{dateFmt.format(new Date(item.created_at))}</p>
+                </div>
+
+                <div class="flex flex-wrap gap-2 shrink-0">
+                  <form action="/api/admin/announcements" method="POST">
+                    <input type="hidden" name="action" value="toggle_pin" />
+                    <input type="hidden" name="announcement_id" value={item.id} />
+                    <input type="hidden" name="next_pinned" value={item.is_pinned ? 'false' : 'true'} />
+                    <button
+                      type="submit"
+                      class="min-h-[44px] px-3 py-1.5 rounded-control border border-brand-forest bg-brand-cream text-brand-ink text-xs font-bold"
+                    >
+                      {item.is_pinned ? 'Lepas Sematan' : 'Sematkan'}
+                    </button>
+                  </form>
+
+                  <form action="/api/admin/announcements" method="POST">
+                    <input type="hidden" name="action" value="toggle_publish" />
+                    <input type="hidden" name="announcement_id" value={item.id} />
+                    <input type="hidden" name="next_published" value={item.is_published ? 'false' : 'true'} />
+                    <button
+                      type="submit"
+                      class="min-h-[44px] px-3 py-1.5 rounded-control border border-brand-stone bg-white text-brand-pine text-xs font-bold"
+                    >
+                      {item.is_published ? 'Sembunyikan' : 'Tayangkan'}
+                    </button>
+                  </form>
+
+                  <form action="/api/admin/announcements" method="POST">
+                    <input type="hidden" name="action" value="delete" />
+                    <input type="hidden" name="announcement_id" value={item.id} />
+                    <button
+                      type="submit"
+                      class="min-h-[44px] px-3 py-1.5 rounded-control border border-brand-alert bg-white text-brand-alert text-xs font-bold hover:bg-red-50"
+                    >
+                      Hapus
+                    </button>
+                  </form>
+                </div>
+              </article>
+            ))}
+          </div>
+        )
+      }
+    </section>
+  </div>
+</AppShell>

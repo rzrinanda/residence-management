@@ -26,12 +26,17 @@ const navItems: NavItem[] = isAdmin
       {
         href: '/admin/pendaftaran',
         label: 'Persetujuan',
-        shortLabel: 'Persetujuan',
+        shortLabel: 'Setuju',
         badgeCount: pendingCount,
       },
-      { href: '/', label: 'Beranda', shortLabel: 'Beranda' },
+      { href: '/admin/berita', label: 'Berita & Darurat', shortLabel: 'Berita' },
+      { href: '/admin/pengurus', label: 'Kepengurusan', shortLabel: 'Pengurus' },
+      { href: '/', label: 'Beranda', shortLabel: 'Home' },
     ]
-  : [{ href: '/', label: 'Beranda', shortLabel: 'Beranda' }];
+  : [
+      { href: '/', label: 'Beranda', shortLabel: 'Beranda' },
+      { href: '/pengurus', label: 'Kepengurusan', shortLabel: 'Pengurus' },
+    ];
 
 function isActive(href: string): boolean {
   if (href === '/') return currentPath === '/';

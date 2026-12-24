@@ -1,0 +1,213 @@
+---
+import AppShell from '../layouts/AppShell.astro';
+import { createSupabaseServerClient } from '../lib/supabase';
+
+const { session } = Astro.locals;
+if (!session.profile) {
+  return Astro.redirect('/login');
+}
+
+const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
+const isAdmin = session.profile.role === 'admin';
+
+interface CommitteeProfile {
+  period_label: string;
+  vision: string;
+  mission: string;
+  about: string;
+  contact_info: string;
+  banner_image_url: string | null;
+}
+
+interface CommitteeMemberRow {
+  id: string;
+  position_title: string;
+  bio: string;
+  profiles: { full_name: string; phone: string } | null;
+}
+
+let committee: CommitteeProfile = {
+  period_label: 'Periode 2026 - 2029',
+  vision: '',
+  mission: '',
+  about: '',
+  contact_info: '',
+  banner_image_url: null,
+};
+let members: CommitteeMemberRow[] = [];
+let pendingCount = 0;
+
+if (supabase) {
+  const [profRes, memRes] = await Promise.all([
+    supabase
+      .from('committee_profile')
+      .select('period_label, vision, mission, about, contact_info, banner_image_url')
+      .eq('id', 1)
+      .maybeSingle(),
+    supabase
+      .from('committee_members')
+      .select('id, position_title, bio, profiles:profile_id(full_name, phone)')
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: true }),
+  ]);
+
+  if (profRes.data) {
+    committee = profRes.data as CommitteeProfile;
+  }
+  if (memRes.data) {
+    members = memRes.data as unknown as CommitteeMemberRow[];
+  }
+
+  if (isAdmin) {
+    const [{ count: regCount }, { count: statusCount }] = await Promise.all([
+      supabase
+        .from('registration_requests')
+        .select('*', { count: 'exact', head: true })
+        .eq('status', 'pending_approval'),
+      supabase
+        .from('house_status_requests')
+        .select('*', { count: 'exact', head: true })
+        .eq('status', 'pending'),
+    ]);
+    pendingCount = (regCount ?? 0) + (statusCount ?? 0);
+  }
+}
+
+const missionLines = committee.mission
+  .split('\n')
+  .map((line) => line.trim())
+  .filter((line) => line.length > 0);
+---
+
+<AppShell
+  title="Kepengurusan GVUB LCS"
+  currentPath="/pengurus"
+  profile={session.profile}
+  house={session.house}
+  pendingCount={pendingCount}
+>
+  <div class="space-y-6">
+    <header class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+      <div>
+        <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
+          {committee.period_label}
+        </p>
+        <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
+          Kepengurusan Perumahan GVUB LCS
+        </h1>
+      </div>
+      {
+        isAdmin && (
+          <a
+            href="/admin/pengurus"
+            class="inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-control bg-brand-forest text-white font-bold text-sm hover:bg-brand-ink self-start sm:self-auto"
+          >
+            Kelola Kepengurusan
+          </a>
+        )
+      }
+    </header>
+
+    {
+      committee.banner_image_url && (
+        <figure class="bg-white border border-brand-stone/70 rounded-card overflow-hidden">
+          <img
+            src={committee.banner_image_url}
+            alt="Struktur dan dokumentasi kepengurusan Perumahan GVUB LCS"
+            width="960"
+            height="480"
+            class="w-full max-h-[420px] object-cover"
+          />
+        </figure>
+      )
+    }
+
+    <!-- Vision & Mission -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <section class="bg-white border border-brand-stone/70 rounded-card p-5">
+        <h2 class="text-lg font-bold text-brand-pine">Visi Pengurus</h2>
+        {
+          committee.vision ? (
+            <p class="mt-2.5 text-sm text-brand-ink whitespace-pre-line">{committee.vision}</p>
+          ) : (
+            <p class="mt-2.5 text-sm text-brand-muted">
+              Visi kepengurusan belum diisi oleh Admin.
+            </p>
+          )
+        }
+      </section>
+
+      <section class="bg-white border border-brand-stone/70 rounded-card p-5">
+        <h2 class="text-lg font-bold text-brand-pine">Misi Pengurus</h2>
+        {
+          missionLines.length > 0 ? (
+            <ul class="mt-2.5 space-y-2 text-sm text-brand-ink list-disc pl-5">
+              {missionLines.map((line) => (
+                <li>{line}</li>
+              ))}
+            </ul>
+          ) : (
+            <p class="mt-2.5 text-sm text-brand-muted">
+              Misi kepengurusan belum diisi oleh Admin.
+            </p>
+          )
+        }
+      </section>
+    </div>
+
+    <!-- Committee Members Grid -->
+    <section aria-labelledby="members-heading" class="space-y-3">
+      <h2 id="members-heading" class="text-lg font-bold text-brand-pine">
+        Struktur Pengurus ({members.length})
+      </h2>
+
+      {
+        members.length === 0 ? (
+          <div class="bg-white border border-brand-stone/70 rounded-card p-5 text-sm text-brand-muted">
+            Daftar pengurus belum ditambahkan oleh Admin.
+          </div>
+        ) : (
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {members.map((member) => (
+              <article class="bg-white border border-brand-stone/70 rounded-card p-4 space-y-1.5">
+                <p class="text-xs font-bold uppercase tracking-wide text-brand-terracotta">
+                  {member.position_title}
+                </p>
+                <h3 class="text-base font-extrabold text-brand-pine">
+                  {member.profiles?.full_name || 'Pengurus GVUB LCS'}
+                </h3>
+                {member.bio && <p class="text-sm text-brand-muted">{member.bio}</p>}
+                {member.profiles?.phone && (
+                  <p class="pt-1">
+                    <a
+                      href={`tel:${member.profiles.phone.replace(/[^0-9+]/g, '')}`}
+                      class="inline-flex items-center min-h-[44px] text-sm font-bold text-brand-ink underline underline-offset-2"
+                    >
+                      {member.profiles.phone}
+                    </a>
+                  </p>
+                )}
+              </article>
+            ))}
+          </div>
+        )
+      }
+    </section>
+
+    {
+      (committee.about || committee.contact_info) && (
+        <section class="bg-brand-cream border border-brand-stone/70 rounded-card p-5 space-y-2">
+          <h2 class="text-base font-bold text-brand-pine">Informasi dan Kontak Kepengurusan</h2>
+          {committee.about && (
+            <p class="text-sm text-brand-ink whitespace-pre-line">{committee.about}</p>
+          )}
+          {committee.contact_info && (
+            <p class="text-sm font-bold text-brand-pine pt-1">
+              Kontak: {committee.contact_info}
+            </p>
+          )}
+        </section>
+      )
+    }
+  </div>
+</AppShell>

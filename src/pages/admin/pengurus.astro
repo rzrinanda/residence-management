@@ -1,0 +1,374 @@
+---
+import AppShell from '../../layouts/AppShell.astro';
+import { createSupabaseServerClient } from '../../lib/supabase';
+
+const { session } = Astro.locals;
+if (!session.profile) {
+  return Astro.redirect('/login');
+}
+if (session.profile.role !== 'admin') {
+  return Astro.redirect('/');
+}
+
+const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
+const notice = Astro.url.searchParams.get('notice') ?? '';
+const errorMsg = Astro.url.searchParams.get('error') ?? '';
+
+interface CommitteeProfile {
+  period_label: string;
+  vision: string;
+  mission: string;
+  about: string;
+  contact_info: string;
+  banner_image_url: string | null;
+}
+
+interface CommitteeMemberRow {
+  id: string;
+  profile_id: string;
+  position_title: string;
+  sort_order: number;
+  bio: string;
+  profiles: { full_name: string; phone: string; role: string } | null;
+}
+
+interface RegisteredProfileOption {
+  id: string;
+  full_name: string;
+  role: string;
+  username: string | null;
+  nik: string | null;
+}
+
+let committeeProfile: CommitteeProfile = {
+  period_label: 'Periode 2026 - 2029',
+  vision: '',
+  mission: '',
+  about: '',
+  contact_info: '',
+  banner_image_url: null,
+};
+let members: CommitteeMemberRow[] = [];
+let userOptions: RegisteredProfileOption[] = [];
+let pendingCount = 0;
+
+if (supabase) {
+  const [profRes, membersRes, usersRes, regPendingRes, statusPendingRes] = await Promise.all([
+    supabase
+      .from('committee_profile')
+      .select('period_label, vision, mission, about, contact_info, banner_image_url')
+      .eq('id', 1)
+      .maybeSingle(),
+    supabase
+      .from('committee_members')
+      .select('id, profile_id, position_title, sort_order, bio, profiles:profile_id(full_name, phone, role)')
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: true }),
+    supabase
+      .from('profiles')
+      .select('id, full_name, role, username, nik')
+      .eq('is_active', true)
+      .order('full_name', { ascending: true })
+      .limit(300),
+    supabase
+      .from('registration_requests')
+      .select('*', { count: 'exact', head: true })
+      .eq('status', 'pending_approval'),
+    supabase
+      .from('house_status_requests')
+      .select('*', { count: 'exact', head: true })
+      .eq('status', 'pending'),
+  ]);
+
+  if (profRes.data) {
+    committeeProfile = profRes.data as CommitteeProfile;
+  }
+  if (membersRes.data) {
+    members = membersRes.data as unknown as CommitteeMemberRow[];
+  }
+  if (usersRes.data) {
+    userOptions = usersRes.data as RegisteredProfileOption[];
+  }
+  pendingCount = (regPendingRes.count ?? 0) + (statusPendingRes.count ?? 0);
+}
+---
+
+<AppShell
+  title="Kelola Kepengurusan"
+  currentPath="/admin/pengurus"
+  profile={session.profile}
+  house={session.house}
+  pendingCount={pendingCount}
+>
+  <div class="space-y-7">
+    <header class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+      <div>
+        <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
+          Panel Pengurus GVUB LCS
+        </p>
+        <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
+          Struktur Pengurus dan Visi Misi
+        </h1>
+        <p class="text-sm text-brand-muted mt-1">
+          Perbarui visi misi, unggah gambar struktur atau kegiatan, dan pilih pengurus langsung dari akun terdaftar.
+        </p>
+      </div>
+      <a
+        href="/pengurus"
+        class="inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-control border border-brand-forest bg-white text-brand-ink font-bold text-sm hover:bg-brand-cream self-start sm:self-auto"
+      >
+        Lihat Tampilan Warga
+      </a>
+    </header>
+
+    {
+      notice && (
+        <div role="status" class="p-4 rounded-card bg-white border border-brand-forest text-sm text-brand-pine font-medium">
+          {notice}
+        </div>
+      )
+    }
+
+    {
+      errorMsg && (
+        <div role="alert" class="p-4 rounded-card bg-red-50 border border-brand-alert text-sm text-brand-alert font-medium">
+          {errorMsg}
+        </div>
+      )
+    }
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <!-- Committee Profile Form -->
+      <section class="lg:col-span-7 bg-white border border-brand-stone/70 rounded-card p-5" aria-labelledby="profile-heading">
+        <h2 id="profile-heading" class="text-lg font-bold text-brand-pine">
+          Visi, Misi, dan Informasi Kepengurusan
+        </h2>
+
+        <form action="/api/admin/committee" method="POST" enctype="multipart/form-data" class="mt-4 space-y-4">
+          <input type="hidden" name="action" value="update_profile" />
+
+          <div>
+            <label for="com-period" class="block text-sm font-bold text-brand-pine mb-1">
+              Periode Bakti
+            </label>
+            <input
+              id="com-period"
+              name="period_label"
+              type="text"
+              maxlength="80"
+              value={committeeProfile.period_label}
+              class="w-full"
+            />
+          </div>
+
+          <div>
+            <label for="com-vision" class="block text-sm font-bold text-brand-pine mb-1">
+              Visi Pengurus
+            </label>
+            <textarea
+              id="com-vision"
+              name="vision"
+              rows="3"
+              maxlength="1000"
+              placeholder="Tuliskan visi kepengurusan GVUB LCS..."
+              class="w-full"
+            >{committeeProfile.vision}</textarea>
+          </div>
+
+          <div>
+            <label for="com-mission" class="block text-sm font-bold text-brand-pine mb-1">
+              Misi Pengurus
+            </label>
+            <p id="mission-hint" class="text-xs text-brand-muted mb-1">
+              Pisahkan setiap poin misi pada baris baru agar tampil rapi sebagai daftar.
+            </p>
+            <textarea
+              id="com-mission"
+              name="mission"
+              rows="4"
+              maxlength="2000"
+              aria-describedby="mission-hint"
+              placeholder="Tuliskan poin-poin misi pengurus..."
+              class="w-full"
+            >{committeeProfile.mission}</textarea>
+          </div>
+
+          <div>
+            <label for="com-about" class="block text-sm font-bold text-brand-pine mb-1">
+              Informasi Tambahan Kepengurusan
+            </label>
+            <textarea
+              id="com-about"
+              name="about"
+              rows="3"
+              maxlength="2000"
+              placeholder="Jadwal rapat rutin, sekretariat, atau catatan untuk warga..."
+              class="w-full"
+            >{committeeProfile.about}</textarea>
+          </div>
+
+          <div>
+            <label for="com-contact" class="block text-sm font-bold text-brand-pine mb-1">
+              Kontak Sekretariat / Pengurus
+            </label>
+            <input
+              id="com-contact"
+              name="contact_info"
+              type="text"
+              maxlength="500"
+              value={committeeProfile.contact_info}
+              placeholder="Contoh: Pos Sekretariat Blok A atau WhatsApp Bendahara"
+              class="w-full"
+            />
+          </div>
+
+          <div>
+            <label for="com-banner" class="block text-sm font-bold text-brand-pine mb-1">
+              Gambar Struktur atau Foto Pengurus (opsional, maks 2 MB)
+            </label>
+            {committeeProfile.banner_image_url && (
+              <img
+                src={committeeProfile.banner_image_url}
+                alt="Gambar kepengurusan GVUB LCS saat ini"
+                width="640"
+                height="320"
+                class="mb-2.5 rounded-control border border-brand-stone/60 max-h-48 w-auto object-cover"
+              />
+            )}
+            <input
+              id="com-banner"
+              name="banner_file"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              class="block w-full text-sm text-brand-pine file:mr-3 file:py-2 file:px-3 file:rounded-control file:border file:border-brand-forest file:bg-brand-cream file:text-brand-ink file:font-bold"
+            />
+          </div>
+
+          <button
+            type="submit"
+            data-loading-text="Menyimpan..."
+            class="min-h-[48px] px-5 py-2.5 rounded-control bg-brand-forest text-white font-bold text-sm hover:bg-brand-ink"
+          >
+            Simpan Informasi Kepengurusan
+          </button>
+        </form>
+      </section>
+
+      <!-- Assign Committee Members from Registered Users -->
+      <section class="lg:col-span-5 bg-white border border-brand-stone/70 rounded-card p-5 space-y-5" aria-labelledby="assign-member-heading">
+        <div>
+          <h2 id="assign-member-heading" class="text-lg font-bold text-brand-pine">
+            Pilih Pengurus dari User Terdaftar
+          </h2>
+          <p class="text-xs text-brand-muted mt-1">
+            Data nama dan kontak pengurus otomatis tersinkronisasi dengan profil user terpilih.
+          </p>
+        </div>
+
+        <form action="/api/admin/committee" method="POST" class="space-y-3.5">
+          <input type="hidden" name="action" value="add_member" />
+
+          <div>
+            <label for="member-profile" class="block text-xs font-bold text-brand-pine mb-1">
+              Pilih User Terdaftar <span aria-hidden="true" class="text-brand-terracotta">*</span>
+            </label>
+            <select id="member-profile" name="profile_id" required class="w-full">
+              <option value="">-- Pilih nama user --</option>
+              {userOptions.map((u) => (
+                <option value={u.id}>
+                  {u.full_name || u.username || u.nik} ({u.role === 'admin' ? 'Admin' : 'Warga'})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="sm:col-span-2">
+              <label for="member-position" class="block text-xs font-bold text-brand-pine mb-1">
+                Jabatan <span aria-hidden="true" class="text-brand-terracotta">*</span>
+              </label>
+              <input
+                id="member-position"
+                name="position_title"
+                type="text"
+                required
+                minlength="2"
+                maxlength="100"
+                placeholder="Contoh: Ketua Paguyuban"
+                class="w-full"
+              />
+            </div>
+            <div>
+              <label for="member-order" class="block text-xs font-bold text-brand-pine mb-1">
+                Urutan
+              </label>
+              <input
+                id="member-order"
+                name="sort_order"
+                type="number"
+                min="0"
+                max="999"
+                value="10"
+                class="w-full"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label for="member-bio" class="block text-xs font-bold text-brand-pine mb-1">
+              Bidang / Catatan Singkat (opsional)
+            </label>
+            <input
+              id="member-bio"
+              name="bio"
+              type="text"
+              maxlength="300"
+              placeholder="Contoh: Koordinator keamanan dan kebersihan"
+              class="w-full"
+            />
+          </div>
+
+          <button
+            type="submit"
+            class="min-h-[46px] px-4 py-2 rounded-control border border-brand-forest bg-brand-cream text-brand-ink font-bold text-sm hover:bg-brand-forest hover:text-white"
+          >
+            Simpan ke Struktur Pengurus
+          </button>
+        </form>
+
+        <div class="pt-3 border-t border-brand-stone/50 space-y-2.5">
+          <h3 class="text-sm font-bold text-brand-pine">
+            Daftar Pengurus Saat Ini ({members.length})
+          </h3>
+          {
+            members.length === 0 ? (
+              <p class="text-sm text-brand-muted">Belum ada pengurus yang ditambahkan.</p>
+            ) : (
+              members.map((m) => (
+                <div class="flex items-center justify-between gap-2 p-3 rounded-control bg-brand-cream/70 border border-brand-stone/50">
+                  <div class="min-w-0">
+                    <p class="text-xs font-bold uppercase text-brand-terracotta">{m.position_title}</p>
+                    <p class="text-sm font-bold text-brand-pine truncate">
+                      {m.profiles?.full_name || 'Pengguna GVUB LCS'}
+                    </p>
+                    {m.bio && <p class="text-xs text-brand-muted">{m.bio}</p>}
+                  </div>
+                  <form action="/api/admin/committee" method="POST">
+                    <input type="hidden" name="action" value="remove_member" />
+                    <input type="hidden" name="member_id" value={m.id} />
+                    <button
+                      type="submit"
+                      class="min-h-[44px] px-3 py-1.5 rounded-control border border-brand-stone bg-white text-xs font-semibold text-brand-muted hover:border-brand-alert hover:text-brand-alert"
+                    >
+                      Hapus
+                    </button>
+                  </form>
+                </div>
+              ))
+            )
+          }
+        </div>
+      </section>
+    </div>
+  </div>
+</AppShell>
