@@ -8,11 +8,10 @@ if (session.profile) {
 
 const errorMsg = Astro.url.searchParams.get('error') ?? '';
 const statusParam = Astro.url.searchParams.get('status') ?? '';
-const prefillIdentifier =
-  Astro.url.searchParams.get('identifier') ?? Astro.url.searchParams.get('nik') ?? '';
+const prefillNik = Astro.url.searchParams.get('nik') ?? '';
 ---
 
-<BaseLayout title="Masuk" description="Masuk ke portal warga Perumahan GVUB LCS menggunakan Nomor KTP dan Password.">
+<BaseLayout title="Masuk Warga" description="Masuk ke portal warga Perumahan GVUB LCS menggunakan Nomor KTP dan Password.">
   <main id="main-content" class="min-h-screen flex flex-col justify-center px-4 py-8 sm:px-6">
     <div class="w-full max-w-md mx-auto">
       <div class="mb-6 flex justify-center">
@@ -28,10 +27,10 @@ const prefillIdentifier =
 
       <section class="bg-white border border-brand-stone/70 rounded-card p-6 sm:p-7">
         <h1 class="text-2xl font-extrabold text-brand-pine tracking-tight">
-          Masuk ke Portal GVUB LCS
+          Masuk Portal Warga
         </h1>
         <p class="mt-1.5 text-sm text-brand-muted">
-          Warga masuk dengan Nomor KTP 16 angka. Admin masuk dengan username admin dan password.
+          Gunakan Nomor KTP 16 angka dan password Kepala Keluarga yang sudah diaktifkan.
         </p>
 
         {
@@ -45,7 +44,7 @@ const prefillIdentifier =
         {
           statusParam === 'logout' && (
             <div role="status" class="mt-4 p-3.5 rounded-control bg-brand-cream border border-brand-forest text-sm text-brand-pine">
-              Anda telah keluar dari akun.
+              Anda telah keluar dari akun warga.
             </div>
           )
         }
@@ -67,33 +66,36 @@ const prefillIdentifier =
         }
 
         <form action="/api/auth/login" method="POST" class="mt-6 space-y-5">
+          <input type="hidden" name="login_type" value="user" />
+
           <div>
-            <label for="login-identifier" class="block text-sm font-bold text-brand-pine mb-1">
-              Nomor KTP atau Username Admin <span aria-hidden="true" class="text-brand-terracotta">*</span>
+            <label for="login-nik" class="block text-sm font-bold text-brand-pine mb-1">
+              Nomor KTP (16 angka) <span aria-hidden="true" class="text-brand-terracotta">*</span>
             </label>
-            <p id="login-identifier-hint" class="text-xs text-brand-muted mb-1.5">
-              Warga: 16 angka NIK tanpa spasi. Admin: username pengurus.
+            <p id="login-nik-hint" class="text-xs text-brand-muted mb-1.5">
+              Masukkan 16 angka NIK tanpa spasi.
             </p>
             <input
-              id="login-identifier"
-              name="identifier"
+              id="login-nik"
+              name="nik"
               type="text"
+              inputmode="numeric"
               autocomplete="username"
               autocorrect="off"
               autocapitalize="none"
               spellcheck="false"
               enterkeyhint="next"
-              minlength="3"
-              maxlength="40"
+              pattern="[0-9]{16}"
+              maxlength="16"
               required
-              value={prefillIdentifier}
-              aria-describedby="login-identifier-hint"
-              data-error="login-identifier-error"
-              placeholder="Contoh: 3273010101900001 atau admin"
+              value={prefillNik}
+              aria-describedby="login-nik-hint"
+              data-error="login-nik-error"
+              placeholder="Contoh: 3273010101900001"
               class="w-full"
             />
-            <p id="login-identifier-error" class="field-error">
-              Masukkan Nomor KTP 16 angka atau username Admin minimal 3 karakter.
+            <p id="login-nik-error" class="field-error">
+              Nomor KTP harus terdiri dari tepat 16 angka.
             </p>
           </div>
 
@@ -131,11 +133,11 @@ const prefillIdentifier =
             data-loading-text="Memeriksa akun..."
             class="w-full min-h-[48px] px-4 py-3 rounded-control bg-brand-forest text-white font-bold text-base hover:bg-brand-ink active:bg-brand-pine"
           >
-            Masuk
+            Masuk sebagai Warga
           </button>
         </form>
 
-        <div class="mt-6 pt-5 border-t border-brand-stone/50 text-sm text-brand-muted space-y-2">
+        <div class="mt-6 pt-5 border-t border-brand-stone/50 text-sm text-brand-muted space-y-3">
           <p>
             Warga baru atau sudah disetujui Admin dan ingin buat password?
           </p>
@@ -145,6 +147,14 @@ const prefillIdentifier =
           >
             Daftar atau Aktivasi Akun Warga
           </a>
+          <div class="pt-1 text-center">
+            <a
+              href="/admin/login"
+              class="inline-flex items-center justify-center min-h-[44px] px-3 text-xs font-bold text-brand-muted hover:text-brand-pine underline underline-offset-2"
+            >
+              Pengurus komplek? Masuk di Login Admin
+            </a>
+          </div>
         </div>
       </section>
     </div>

@@ -1,16 +1,20 @@
 import type { APIRoute } from 'astro';
 import {
+  adminUsernameToInternalEmail,
   isSameOriginPost,
-  loginIdentifierToInternalEmail,
-  loginSchema,
+  isValidNik,
+  isValidUsername,
+  nikToInternalEmail,
+  sanitizeNik,
+  sanitizeUsername,
 } from '../../../lib/domain';
 import { createSupabaseServerClient, getSupabaseConfig } from '../../../lib/supabase';
 
-function redirectLogin(params: Record<string, string>): Response {
+function redirectTo(path: string, params: Record<string, string>): Response {
   const qs = new URLSearchParams(params).toString();
   return new Response(null, {
     status: 303,
-    headers: { Location: `/login?${qs}` },
+    headers: { Location: `${path}?${qs}` },
   });
 }
 
@@ -22,46 +26,76 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
   const supabase = createSupabaseServerClient(request, cookies);
   const { internalEmailDomain } = getSupabaseConfig();
 
-  if (!supabase) {
-    return redirectLogin({
-      error: 'Konfigurasi Supabase belum diisi.',
-    });
-  }
-
   const form = await request.formData();
-  const rawIdentifier = String(form.get('identifier') ?? form.get('nik') ?? '').trim();
-  const parsed = loginSchema.safeParse({
-    identifier: rawIdentifier,
-    password: String(form.get('password') ?? ''),
-  });
+  const loginType = String(form.get('login_type') ?? 'user') === 'admin' ? 'admin' : 'user';
+  const password = String(form.get('password') ?? '');
+  const failPath = loginType === 'admin' ? '/admin/login' : '/login';
 
-  if (!parsed.success) {
-    return redirectLogin({
-      error: parsed.error.issues[0]?.message ?? 'Periksa Nomor KTP / Username dan Password Anda.',
-      identifier: rawIdentifier,
+  if (!supabase) {
+    return redirectTo(failPath, { error: 'Konfigurasi Supabase belum diisi.' });
+  }
+
+  if (!password) {
+    return redirectTo(failPath, { error: 'Password wajib diisi.' });
+  }
+
+  if (loginType === 'admin') {
+    const rawUsername = String(form.get('username') ?? '').trim();
+    const username = sanitizeUsername(rawUsername);
+    if (!isValidUsername(username)) {
+      return redirectTo('/admin/login', {
+        error: 'Username Admin tidak valid (3-40 huruf, angka, titik, strip, atau garis bawah).',
+        username: rawUsername,
+      });
+    }
+
+    const email = adminUsernameToInternalEmail(username, internalEmailDomain);
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+
+    if (error || !data.user) {
+      return redirectTo('/admin/login', {
+        error: 'Username Admin atau Password tidak sesuai.',
+        username: rawUsername,
+      });
+    }
+
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('role, is_active')
+      .eq('id', data.user.id)
+      .maybeSingle();
+
+    if (!profile || !profile.is_active || profile.role !== 'admin') {
+      await supabase.auth.signOut();
+      return redirectTo('/admin/login', {
+        error: 'Akun ini tidak memiliki akses Admin aktif.',
+        username: rawUsername,
+      });
+    }
+
+    return new Response(null, {
+      status: 303,
+      headers: { Location: '/admin/rumah' },
     });
   }
 
-  const resolved = loginIdentifierToInternalEmail(parsed.data.identifier, internalEmailDomain);
-  if (!resolved) {
-    return redirectLogin({
-      error: 'Format Nomor KTP atau Username Admin tidak valid.',
-      identifier: rawIdentifier,
+  // Resident login (16-digit NIK + Password)
+  const rawNik = String(form.get('nik') ?? '').trim();
+  const nik = sanitizeNik(rawNik);
+  if (!isValidNik(nik)) {
+    return redirectTo('/login', {
+      error: 'Nomor KTP harus terdiri dari tepat 16 angka.',
+      nik: rawNik,
     });
   }
 
-  const { data, error } = await supabase.auth.signInWithPassword({
-    email: resolved.email,
-    password: parsed.data.password,
-  });
+  const email = nikToInternalEmail(nik, internalEmailDomain);
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
 
   if (error || !data.user) {
-    return redirectLogin({
-      error:
-        resolved.kind === 'admin'
-          ? 'Username Admin atau Password tidak sesuai.'
-          : 'Nomor KTP atau Password tidak sesuai. Jika baru mendaftar, selesaikan aktivasi di halaman Daftar.',
-      identifier: rawIdentifier,
+    return redirectTo('/login', {
+      error: 'Nomor KTP atau Password tidak sesuai. Jika baru mendaftar, selesaikan aktivasi di halaman Daftar.',
+      nik,
     });
   }
 
@@ -73,15 +107,14 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
 
   if (!profile || !profile.is_active) {
     await supabase.auth.signOut();
-    return redirectLogin({
-      error: 'Akun Anda belum aktif atau dinonaktifkan. Hubungi Admin pengurus.',
-      identifier: rawIdentifier,
+    return redirectTo('/login', {
+      error: 'Akun warga belum aktif atau dinonaktifkan. Hubungi Admin pengurus.',
+      nik,
     });
   }
 
-  const target = profile.role === 'admin' ? '/admin/rumah' : '/';
   return new Response(null, {
     status: 303,
-    headers: { Location: target },
+    headers: { Location: '/' },
   });
 };

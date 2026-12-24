@@ -4,7 +4,7 @@ import { createSupabaseServerClient } from '../../lib/supabase';
 
 const { session } = Astro.locals;
 if (!session.profile) {
-  return Astro.redirect('/login');
+  return Astro.redirect('/admin/login');
 }
 if (session.profile.role !== 'admin') {
   return Astro.redirect('/');
