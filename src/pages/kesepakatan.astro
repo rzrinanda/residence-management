@@ -1,0 +1,216 @@
+---
+import AppShell from '../layouts/AppShell.astro';
+import { TASK_CATEGORY_LABELS, type TaskCategory } from '../lib/sprint7';
+import { createSupabaseServerClient } from '../lib/supabase';
+
+const { session } = Astro.locals;
+if (!session.profile) {
+  return Astro.redirect('/login');
+}
+
+const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
+const notice = Astro.url.searchParams.get('notice') ?? '';
+const errorMsg = Astro.url.searchParams.get('error') ?? '';
+
+interface TaskItem {
+  id: string;
+  title: string;
+  description: string;
+  category: TaskCategory;
+  due_date: string | null;
+  status: 'open' | 'closed';
+  created_at: string;
+}
+
+interface HouseResponse {
+  task_id: string;
+  decision: 'approved' | 'rejected';
+  note: string;
+  responded_at: string;
+}
+
+let tasks: TaskItem[] = [];
+const myResponses = new Map<string, HouseResponse>();
+
+if (supabase) {
+  const [tasksRes, respRes] = await Promise.all([
+    supabase
+      .from('tasks')
+      .select('id, title, description, category, due_date, status, created_at')
+      .order('status', { ascending: false })
+      .order('created_at', { ascending: false })
+      .limit(50),
+    session.house
+      ? supabase
+          .from('task_responses')
+          .select('task_id, decision, note, responded_at')
+          .eq('house_id', session.house.id)
+      : Promise.resolve({ data: [] }),
+  ]);
+
+  if (tasksRes.data) tasks = tasksRes.data as TaskItem[];
+  if (respRes.data) {
+    for (const r of respRes.data as HouseResponse[]) {
+      myResponses.set(r.task_id, r);
+    }
+  }
+}
+
+const openUnansweredCount = tasks.filter(
+  (t) => t.status === 'open' && !myResponses.has(t.id),
+).length;
+---
+
+<AppShell
+  title="Persetujuan Kesepakatan Warga"
+  currentPath="/kesepakatan"
+  profile={session.profile}
+  house={session.house}
+>
+  <div class="space-y-6">
+    <header>
+      <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
+        Musyawarah Digital GVUB LCS
+      </p>
+      <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
+        Persetujuan Kesepakatan Warga
+      </h1>
+      <p class="text-sm text-brand-muted mt-1">
+        Setiap unit rumah memiliki 1 suara untuk menyatakan Setuju atau Tolak pada setiap usulan pengurus.
+      </p>
+    </header>
+
+    {
+      openUnansweredCount > 0 && (
+        <div role="status" class="p-4 rounded-card bg-amber-50 border border-brand-gold text-sm text-brand-pine font-semibold">
+          Ada {openUnansweredCount} kesepakatan aktif yang menunggu keputusan dari unit {session.house?.display_label ?? 'Anda'}.
+        </div>
+      )
+    }
+
+    {
+      notice && (
+        <div role="status" class="p-4 rounded-card bg-white border border-brand-forest text-sm text-brand-pine font-medium">
+          {notice}
+        </div>
+      )
+    }
+
+    {
+      errorMsg && (
+        <div role="alert" class="p-4 rounded-card bg-red-50 border border-brand-alert text-sm text-brand-alert font-medium">
+          {errorMsg}
+        </div>
+      )
+    }
+
+    {
+      tasks.length === 0 ? (
+        <div class="bg-white border border-brand-stone/70 rounded-card p-6 text-sm text-brand-muted">
+          Belum ada permintaan persetujuan kesepakatan dari pengurus saat ini.
+        </div>
+      ) : (
+        <div class="space-y-4">
+          {tasks.map((task) => {
+            const resp = myResponses.get(task.id);
+            const isOpen = task.status === 'open';
+            return (
+              <article class="bg-white border border-brand-stone/70 rounded-card p-5 space-y-4">
+                <div class="flex flex-wrap items-start justify-between gap-2">
+                  <div class="space-y-1">
+                    <div class="flex flex-wrap items-center gap-2 text-xs font-bold">
+                      <span class="px-2.5 py-0.5 rounded-control bg-brand-cream text-brand-ink border border-brand-stone/60">
+                        {TASK_CATEGORY_LABELS[task.category] ?? task.category}
+                      </span>
+                      <span
+                        class:list={[
+                          'px-2.5 py-0.5 rounded-control',
+                          isOpen
+                            ? 'bg-brand-forest text-white'
+                            : 'bg-brand-stone/30 text-brand-muted',
+                        ]}
+                      >
+                        {isOpen ? 'Terbuka' : 'Ditutup'}
+                      </span>
+                      {task.due_date && (
+                        <span class="text-brand-muted">Batas: {task.due_date}</span>
+                      )}
+                    </div>
+                    <h2 class="text-lg font-extrabold text-brand-pine">{task.title}</h2>
+                  </div>
+
+                  {resp && (
+                    <span
+                      class:list={[
+                        'inline-flex items-center px-3 py-1 rounded-control text-xs font-extrabold',
+                        resp.decision === 'approved'
+                          ? 'bg-brand-forest text-white'
+                          : 'bg-red-50 text-brand-alert border border-brand-alert',
+                      ]}
+                    >
+                      Keputusan Unit: {resp.decision === 'approved' ? 'Setuju' : 'Tolak'}
+                    </span>
+                  )}
+                </div>
+
+                <p class="text-sm text-brand-pine whitespace-pre-line leading-relaxed">
+                  {task.description}
+                </p>
+
+                {resp?.note && (
+                  <p class="text-xs text-brand-muted bg-brand-cream/70 rounded-control px-3 py-2 border border-brand-stone/50">
+                    Catatan unit Anda: {resp.note}
+                  </p>
+                )}
+
+                {isOpen && session.house && (
+                  <form
+                    action="/api/tasks/respond"
+                    method="POST"
+                    class="pt-3 border-t border-brand-stone/50 space-y-3"
+                  >
+                    <input type="hidden" name="task_id" value={task.id} />
+                    <div>
+                      <label for={`note-${task.id}`} class="block text-xs font-bold text-brand-pine mb-1">
+                        Catatan Singkat (Opsional)
+                      </label>
+                      <input
+                        id={`note-${task.id}`}
+                        name="note"
+                        type="text"
+                        maxlength="300"
+                        value={resp?.note ?? ''}
+                        placeholder="Tambahkan masukan atau alasan jika perlu"
+                        class="w-full text-sm"
+                      />
+                    </div>
+                    <div class="flex flex-wrap gap-2.5">
+                      <button
+                        type="submit"
+                        name="decision"
+                        value="approved"
+                        data-loading-text="Menyimpan..."
+                        class="min-h-[44px] px-5 py-2 rounded-control bg-brand-forest text-white text-sm font-bold hover:bg-brand-ink"
+                      >
+                        {resp?.decision === 'approved' ? 'Tetap Setuju' : 'Setuju'}
+                      </button>
+                      <button
+                        type="submit"
+                        name="decision"
+                        value="rejected"
+                        data-loading-text="Menyimpan..."
+                        class="min-h-[44px] px-5 py-2 rounded-control border border-brand-alert bg-white text-brand-alert text-sm font-bold hover:bg-red-50"
+                      >
+                        {resp?.decision === 'rejected' ? 'Tetap Tolak' : 'Tolak'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )
+    }
+  </div>
+</AppShell>

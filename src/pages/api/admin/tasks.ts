@@ -1,0 +1,104 @@
+import type { APIRoute } from 'astro';
+import { isSameOriginPost } from '../../../lib/domain';
+import { createSupabaseServerClient } from '../../../lib/supabase';
+
+const VALID_CATEGORIES = new Set(['kesepakatan', 'aturan', 'kegiatan', 'anggaran']);
+
+function redirectAdminTasks(params: Record<string, string>): Response {
+  const qs = new URLSearchParams(params).toString();
+  return new Response(null, {
+    status: 303,
+    headers: { Location: `/admin/kesepakatan?${qs}` },
+  });
+}
+
+export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
+  if (!isSameOriginPost(request, url)) {
+    return new Response('Permintaan tidak diizinkan.', { status: 403 });
+  }
+
+  const { profile } = locals.session;
+  if (!profile || profile.role !== 'admin') {
+    return new Response(null, { status: 303, headers: { Location: '/admin/login' } });
+  }
+
+  const supabase = createSupabaseServerClient(request, cookies);
+  if (!supabase) {
+    return redirectAdminTasks({ error: 'Koneksi Supabase belum siap.' });
+  }
+
+  const form = await request.formData();
+  const action = String(form.get('action') ?? '');
+
+  if (action === 'create') {
+    const title = String(form.get('title') ?? '').trim().slice(0, 160);
+    const description = String(form.get('description') ?? '').trim().slice(0, 4000);
+    const categoryRaw = String(form.get('category') ?? 'kesepakatan').trim();
+    const category = VALID_CATEGORIES.has(categoryRaw) ? categoryRaw : 'kesepakatan';
+    const dueDate = String(form.get('due_date') ?? '').trim() || null;
+
+    if (title.length < 3 || description.length < 5) {
+      return redirectAdminTasks({
+        error: 'Judul minimal 3 karakter dan isi kesepakatan minimal 5 karakter.',
+      });
+    }
+
+    const { error } = await supabase.from('tasks').insert({
+      title,
+      description,
+      category,
+      due_date: dueDate,
+      status: 'open',
+      created_by: profile.id,
+    });
+
+    if (error) {
+      return redirectAdminTasks({ error: `Gagal membuat task kesepakatan: ${error.message}` });
+    }
+
+    return redirectAdminTasks({
+      notice: `Task persetujuan "${title}" berhasil dipublikasikan ke seluruh warga.`,
+    });
+  }
+
+  if (action === 'toggle_status') {
+    const taskId = String(form.get('task_id') ?? '').trim();
+    const nextStatus = String(form.get('next_status') ?? '') === 'closed' ? 'closed' : 'open';
+
+    if (!taskId) {
+      return redirectAdminTasks({ error: 'ID task tidak ditemukan.' });
+    }
+
+    const { error } = await supabase
+      .from('tasks')
+      .update({ status: nextStatus, updated_at: new Date().toISOString() })
+      .eq('id', taskId);
+
+    if (error) {
+      return redirectAdminTasks({ error: `Gagal mengubah status task: ${error.message}` });
+    }
+
+    return redirectAdminTasks({
+      notice:
+        nextStatus === 'closed'
+          ? 'Task persetujuan ditutup. Warga tidak lagi dapat mengubah suara.'
+          : 'Task persetujuan dibuka kembali.',
+    });
+  }
+
+  if (action === 'delete') {
+    const taskId = String(form.get('task_id') ?? '').trim();
+    if (!taskId) {
+      return redirectAdminTasks({ error: 'ID task tidak ditemukan.' });
+    }
+
+    const { error } = await supabase.from('tasks').delete().eq('id', taskId);
+    if (error) {
+      return redirectAdminTasks({ error: `Gagal menghapus task: ${error.message}` });
+    }
+
+    return redirectAdminTasks({ notice: 'Task persetujuan berhasil dihapus.' });
+  }
+
+  return redirectAdminTasks({ error: 'Aksi tidak dikenali.' });
+};

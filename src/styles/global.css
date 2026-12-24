@@ -51,6 +51,7 @@
   input[type="search"],
   input[type="number"],
   input[type="tel"],
+  input[type="date"],
   input[type="datetime-local"],
   select,
   textarea {
@@ -76,6 +77,7 @@
   input[type="search"]:hover,
   input[type="number"]:hover,
   input[type="tel"]:hover,
+  input[type="date"]:hover,
   input[type="datetime-local"]:hover,
   select:hover,
   textarea:hover {

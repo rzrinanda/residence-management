@@ -1,0 +1,294 @@
+---
+import AppShell from '../layouts/AppShell.astro';
+import {
+  LOAN_STATUS_LABELS,
+  LOGISTICS_CATEGORY_LABELS,
+  LOGISTICS_CONDITION_LABELS,
+  type LoanStatus,
+  type LogisticsCategory,
+  type LogisticsCondition,
+} from '../lib/sprint7';
+import { createSupabaseServerClient } from '../lib/supabase';
+
+const { session } = Astro.locals;
+if (!session.profile) {
+  return Astro.redirect('/login');
+}
+
+const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
+const notice = Astro.url.searchParams.get('notice') ?? '';
+const errorMsg = Astro.url.searchParams.get('error') ?? '';
+
+interface LogisticsItemRow {
+  id: string;
+  name: string;
+  category: LogisticsCategory;
+  description: string;
+  total_quantity: number;
+  available_quantity: number;
+  condition: LogisticsCondition;
+}
+
+interface LoanRow {
+  id: string;
+  quantity: number;
+  borrow_date: string;
+  return_date: string;
+  purpose: string;
+  status: LoanStatus;
+  admin_note: string;
+  created_at: string;
+  logistics_items: { name: string } | null;
+}
+
+let items: LogisticsItemRow[] = [];
+let loans: LoanRow[] = [];
+
+if (supabase) {
+  const [itemsRes, loansRes] = await Promise.all([
+    supabase
+      .from('logistics_items')
+      .select('id, name, category, description, total_quantity, available_quantity, condition')
+      .eq('is_active', true)
+      .order('name', { ascending: true }),
+    session.house
+      ? supabase
+          .from('logistics_loans')
+          .select(
+            'id, quantity, borrow_date, return_date, purpose, status, admin_note, created_at, logistics_items:item_id(name)',
+          )
+          .eq('house_id', session.house.id)
+          .order('created_at', { ascending: false })
+          .limit(30)
+      : Promise.resolve({ data: [] }),
+  ]);
+
+  if (itemsRes.data) items = itemsRes.data as LogisticsItemRow[];
+  if (loansRes.data) loans = loansRes.data as unknown as LoanRow[];
+}
+
+const availableItems = items.filter((i) => i.available_quantity > 0);
+const todayIso = new Date().toISOString().slice(0, 10);
+---
+
+<AppShell
+  title="Peminjaman Logistik Komplek"
+  currentPath="/logistik"
+  profile={session.profile}
+  house={session.house}
+>
+  <div class="space-y-6">
+    <header>
+      <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
+        Inventaris Bersama GVUB LCS
+      </p>
+      <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
+        Peminjaman Logistik Komplek
+      </h1>
+      <p class="text-sm text-brand-muted mt-1">
+        Lihat stok perlengkapan warga yang tersedia dan ajukan peminjaman langsung ke pengurus.
+      </p>
+    </header>
+
+    {
+      notice && (
+        <div role="status" class="p-4 rounded-card bg-white border border-brand-forest text-sm text-brand-pine font-medium">
+          {notice}
+        </div>
+      )
+    }
+
+    {
+      errorMsg && (
+        <div role="alert" class="p-4 rounded-card bg-red-50 border border-brand-alert text-sm text-brand-alert font-medium">
+          {errorMsg}
+        </div>
+      )
+    }
+
+    <!-- Catalog -->
+    <section aria-labelledby="catalog-heading" class="space-y-3">
+      <h2 id="catalog-heading" class="text-lg font-bold text-brand-pine">
+        Katalog Barang Logistik ({items.length})
+      </h2>
+
+      {
+        items.length === 0 ? (
+          <div class="bg-white border border-brand-stone/70 rounded-card p-5 text-sm text-brand-muted">
+            Belum ada barang logistik yang didaftarkan pengurus.
+          </div>
+        ) : (
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {items.map((item) => (
+              <article class="bg-white border border-brand-stone/70 rounded-card p-4 flex flex-col justify-between gap-3">
+                <div class="space-y-1.5">
+                  <div class="flex items-center justify-between gap-2 text-xs font-bold">
+                    <span class="px-2 py-0.5 rounded-control bg-brand-cream text-brand-ink border border-brand-stone/60">
+                      {LOGISTICS_CATEGORY_LABELS[item.category] ?? item.category}
+                    </span>
+                    <span class="text-brand-muted">
+                      Kondisi: {LOGISTICS_CONDITION_LABELS[item.condition] ?? item.condition}
+                    </span>
+                  </div>
+                  <h3 class="text-base font-extrabold text-brand-pine">{item.name}</h3>
+                  {item.description && (
+                    <p class="text-xs text-brand-muted leading-relaxed">{item.description}</p>
+                  )}
+                </div>
+
+                <div class="pt-2 border-t border-brand-stone/50 flex items-center justify-between text-xs font-bold">
+                  <span class="text-brand-muted">Stok Tersedia</span>
+                  <span class={item.available_quantity > 0 ? 'text-brand-forest' : 'text-brand-alert'}>
+                    {item.available_quantity} / {item.total_quantity} unit
+                  </span>
+                </div>
+              </article>
+            ))}
+          </div>
+        )
+      }
+    </section>
+
+    <!-- Request Loan Form -->
+    {
+      availableItems.length > 0 && session.house && (
+        <section aria-labelledby="loan-form-heading" class="bg-white border border-brand-stone/70 rounded-card p-5 space-y-4">
+          <div>
+            <h2 id="loan-form-heading" class="text-lg font-bold text-brand-pine">
+              Ajukan Peminjaman Barang
+            </h2>
+            <p class="text-xs text-brand-muted mt-1">
+              Pengajuan akan ditinjau oleh pengurus sebelum barang diambil.
+            </p>
+          </div>
+
+          <form action="/api/logistics/request" method="POST" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <input type="hidden" name="action" value="request_loan" />
+
+            <div>
+              <label for="loan-item" class="block text-sm font-bold text-brand-pine mb-1">
+                Pilih Barang <span aria-hidden="true" class="text-brand-terracotta">*</span>
+              </label>
+              <select id="loan-item" name="item_id" required class="w-full">
+                {availableItems.map((item) => (
+                  <option value={item.id}>
+                    {item.name} (tersedia {item.available_quantity} unit)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label for="loan-qty" class="block text-sm font-bold text-brand-pine mb-1">
+                Jumlah Pinjam <span aria-hidden="true" class="text-brand-terracotta">*</span>
+              </label>
+              <input id="loan-qty" name="quantity" type="number" min="1" value="1" required class="w-full" />
+            </div>
+
+            <div>
+              <label for="loan-borrow" class="block text-sm font-bold text-brand-pine mb-1">
+                Tanggal Pinjam <span aria-hidden="true" class="text-brand-terracotta">*</span>
+              </label>
+              <input id="loan-borrow" name="borrow_date" type="date" value={todayIso} required class="w-full" />
+            </div>
+
+            <div>
+              <label for="loan-return" class="block text-sm font-bold text-brand-pine mb-1">
+                Tanggal Kembali <span aria-hidden="true" class="text-brand-terracotta">*</span>
+              </label>
+              <input id="loan-return" name="return_date" type="date" value={todayIso} required class="w-full" />
+            </div>
+
+            <div class="sm:col-span-2">
+              <label for="loan-purpose" class="block text-sm font-bold text-brand-pine mb-1">
+                Keperluan Peminjaman
+              </label>
+              <input
+                id="loan-purpose"
+                name="purpose"
+                type="text"
+                maxlength="300"
+                placeholder="Contoh: Acara syukuran keluarga di teras rumah"
+                class="w-full"
+              />
+            </div>
+
+            <div class="sm:col-span-2">
+              <button
+                type="submit"
+                data-loading-text="Mengirim pengajuan..."
+                class="min-h-[48px] px-5 py-2.5 rounded-control bg-brand-forest text-white font-bold text-sm hover:bg-brand-ink"
+              >
+                Kirim Pengajuan Pinjam
+              </button>
+            </div>
+          </form>
+        </section>
+      )
+    }
+
+    <!-- Resident Loan History -->
+    <section aria-labelledby="my-loans-heading" class="space-y-3">
+      <h2 id="my-loans-heading" class="text-lg font-bold text-brand-pine">
+        Riwayat Peminjaman Unit Anda ({loans.length})
+      </h2>
+
+      {
+        loans.length === 0 ? (
+          <div class="bg-white border border-brand-stone/70 rounded-card p-5 text-sm text-brand-muted">
+            Belum ada riwayat peminjaman logistik untuk unit Anda.
+          </div>
+        ) : (
+          <div class="space-y-3">
+            {loans.map((loan) => (
+              <article class="bg-white border border-brand-stone/70 rounded-card p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div class="space-y-1">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="font-extrabold text-brand-pine">
+                      {loan.logistics_items?.name ?? 'Barang'} ({loan.quantity} unit)
+                    </span>
+                    <span
+                      class:list={[
+                        'inline-flex items-center px-2.5 py-0.5 rounded-control text-xs font-bold',
+                        loan.status === 'approved'
+                          ? 'bg-brand-forest text-white'
+                          : loan.status === 'pending'
+                            ? 'bg-amber-100 text-amber-950 border border-amber-400'
+                            : loan.status === 'returned'
+                              ? 'bg-brand-cream text-brand-ink border border-brand-forest'
+                              : 'bg-red-50 text-brand-alert border border-brand-alert',
+                      ]}
+                    >
+                      {LOAN_STATUS_LABELS[loan.status] ?? loan.status}
+                    </span>
+                  </div>
+                  <p class="text-xs text-brand-muted">
+                    Jadwal: {loan.borrow_date} s.d. {loan.return_date} &middot; {loan.purpose || '-'}
+                  </p>
+                  {loan.admin_note && (
+                    <p class="text-xs text-brand-terracotta font-medium">
+                      Catatan Admin: {loan.admin_note}
+                    </p>
+                  )}
+                </div>
+
+                {loan.status === 'pending' && (
+                  <form action="/api/logistics/request" method="POST">
+                    <input type="hidden" name="action" value="cancel_loan" />
+                    <input type="hidden" name="loan_id" value={loan.id} />
+                    <button
+                      type="submit"
+                      class="min-h-[44px] px-3.5 py-1.5 rounded-control border border-brand-stone bg-white text-xs font-bold text-brand-muted hover:border-brand-alert hover:text-brand-alert"
+                    >
+                      Batalkan
+                    </button>
+                  </form>
+                )}
+              </article>
+            ))}
+          </div>
+        )
+      }
+    </section>
+  </div>
+</AppShell>

@@ -1,0 +1,395 @@
+---
+import AppShell from '../../layouts/AppShell.astro';
+import {
+  LOAN_STATUS_LABELS,
+  LOGISTICS_CATEGORY_LABELS,
+  LOGISTICS_CONDITION_LABELS,
+  type LoanStatus,
+  type LogisticsCategory,
+  type LogisticsCondition,
+} from '../../lib/sprint7';
+import { createSupabaseServerClient } from '../../lib/supabase';
+
+const { session } = Astro.locals;
+if (!session.profile) {
+  return Astro.redirect('/admin/login');
+}
+if (session.profile.role !== 'admin') {
+  return Astro.redirect('/');
+}
+
+const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
+const notice = Astro.url.searchParams.get('notice') ?? '';
+const errorMsg = Astro.url.searchParams.get('error') ?? '';
+
+interface AdminLogisticsItem {
+  id: string;
+  name: string;
+  category: LogisticsCategory;
+  description: string;
+  total_quantity: number;
+  available_quantity: number;
+  condition: LogisticsCondition;
+}
+
+interface AdminLoanRow {
+  id: string;
+  quantity: number;
+  borrow_date: string;
+  return_date: string;
+  purpose: string;
+  status: LoanStatus;
+  admin_note: string;
+  created_at: string;
+  logistics_items: { name: string } | null;
+  houses: { display_label: string } | null;
+  profiles: { full_name: string } | null;
+}
+
+let items: AdminLogisticsItem[] = [];
+let loans: AdminLoanRow[] = [];
+let pendingCount = 0;
+
+if (supabase) {
+  const [itemsRes, loansRes, regPendingRes, statusPendingRes] = await Promise.all([
+    supabase
+      .from('logistics_items')
+      .select('id, name, category, description, total_quantity, available_quantity, condition')
+      .order('name', { ascending: true }),
+    supabase
+      .from('logistics_loans')
+      .select(
+        'id, quantity, borrow_date, return_date, purpose, status, admin_note, created_at, logistics_items:item_id(name), houses:house_id(display_label), profiles:requested_by(full_name)',
+      )
+      .order('created_at', { ascending: false })
+      .limit(100),
+    supabase
+      .from('registration_requests')
+      .select('*', { count: 'exact', head: true })
+      .eq('status', 'pending_approval'),
+    supabase
+      .from('house_status_requests')
+      .select('*', { count: 'exact', head: true })
+      .eq('status', 'pending'),
+  ]);
+
+  if (itemsRes.data) items = itemsRes.data as AdminLogisticsItem[];
+  if (loansRes.data) loans = loansRes.data as unknown as AdminLoanRow[];
+  pendingCount = (regPendingRes.count ?? 0) + (statusPendingRes.count ?? 0);
+}
+
+const activeQueue = loans.filter((l) => l.status === 'pending' || l.status === 'approved');
+const completedLoans = loans.filter((l) => l.status !== 'pending' && l.status !== 'approved');
+---
+
+<AppShell
+  title="Kelola Logistik Komplek"
+  currentPath="/admin/logistik"
+  profile={session.profile}
+  house={session.house}
+  pendingCount={pendingCount}
+>
+  <div class="space-y-7">
+    <header>
+      <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
+        Panel Pengurus GVUB LCS
+      </p>
+      <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
+        Inventaris dan Peminjaman Logistik
+      </h1>
+      <p class="text-sm text-brand-muted mt-1">
+        Kelola katalog barang milik komplek, setujui peminjaman warga, dan catat pengembalian untuk memulihkan stok otomatis.
+      </p>
+    </header>
+
+    {
+      notice && (
+        <div role="status" class="p-4 rounded-card bg-white border border-brand-forest text-sm text-brand-pine font-medium">
+          {notice}
+        </div>
+      )
+    }
+
+    {
+      errorMsg && (
+        <div role="alert" class="p-4 rounded-card bg-red-50 border border-brand-alert text-sm text-brand-alert font-medium">
+          {errorMsg}
+        </div>
+      )
+    }
+
+    <!-- 1. Pending & Borrowed Queue -->
+    <section aria-labelledby="loan-queue-heading" class="space-y-3">
+      <h2 id="loan-queue-heading" class="text-lg font-bold text-brand-pine">
+        1. Antrean Peminjaman &amp; Barang Sedang Dipinjam ({activeQueue.length})
+      </h2>
+
+      {
+        activeQueue.length === 0 ? (
+          <div class="bg-white border border-brand-stone/70 rounded-card p-5 text-sm text-brand-muted">
+            Tidak ada pengajuan peminjaman baru maupun barang yang sedang dipinjam saat ini.
+          </div>
+        ) : (
+          <div class="space-y-3">
+            {activeQueue.map((loan) => (
+              <article
+                class:list={[
+                  'bg-white rounded-card p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4',
+                  loan.status === 'pending'
+                    ? 'border-2 border-brand-gold'
+                    : 'border border-brand-forest',
+                ]}
+              >
+                <div class="space-y-1">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="font-extrabold text-brand-pine">
+                      {loan.houses?.display_label ?? 'Unit'}
+                    </span>
+                    <span class="text-sm font-bold text-brand-ink">
+                      {loan.logistics_items?.name ?? 'Barang'} ({loan.quantity} unit)
+                    </span>
+                    <span
+                      class:list={[
+                        'px-2.5 py-0.5 rounded-control text-xs font-bold',
+                        loan.status === 'pending'
+                          ? 'bg-amber-100 text-amber-950 border border-amber-400'
+                          : 'bg-brand-forest text-white',
+                      ]}
+                    >
+                      {LOAN_STATUS_LABELS[loan.status]}
+                    </span>
+                  </div>
+                  <p class="text-xs text-brand-muted">
+                    Pemohon: {loan.profiles?.full_name || '-'} &middot; Jadwal: {loan.borrow_date} s.d. {loan.return_date}
+                  </p>
+                  {loan.purpose && (
+                    <p class="text-xs text-brand-pine">Keperluan: {loan.purpose}</p>
+                  )}
+                </div>
+
+                {loan.status === 'pending' ? (
+                  <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                    <form action="/api/admin/logistics" method="POST">
+                      <input type="hidden" name="action" value="review_loan" />
+                      <input type="hidden" name="loan_id" value={loan.id} />
+                      <input type="hidden" name="decision" value="approved" />
+                      <button
+                        type="submit"
+                        data-loading-text="Menyetujui..."
+                        class="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-control bg-brand-forest text-white text-sm font-bold hover:bg-brand-ink"
+                      >
+                        Setujui Pinjam
+                      </button>
+                    </form>
+
+                    <form action="/api/admin/logistics" method="POST" class="flex gap-2">
+                      <input type="hidden" name="action" value="review_loan" />
+                      <input type="hidden" name="loan_id" value={loan.id} />
+                      <input type="hidden" name="decision" value="rejected" />
+                      <label for={`rej-loan-${loan.id}`} class="visually-hidden">Alasan penolakan</label>
+                      <input
+                        id={`rej-loan-${loan.id}`}
+                        name="admin_note"
+                        type="text"
+                        placeholder="Alasan tolak"
+                        class="w-full sm:w-36 text-sm"
+                      />
+                      <button
+                        type="submit"
+                        class="min-h-[44px] px-3.5 py-2 rounded-control border border-brand-alert bg-white text-brand-alert text-sm font-bold hover:bg-red-50"
+                      >
+                        Tolak
+                      </button>
+                    </form>
+                  </div>
+                ) : (
+                  <form action="/api/admin/logistics" method="POST">
+                    <input type="hidden" name="action" value="mark_returned" />
+                    <input type="hidden" name="loan_id" value={loan.id} />
+                    <button
+                      type="submit"
+                      data-loading-text="Memproses..."
+                      class="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-control border border-brand-forest bg-brand-cream text-brand-ink text-sm font-bold hover:bg-brand-forest hover:text-white"
+                    >
+                      Tandai Sudah Kembali
+                    </button>
+                  </form>
+                )}
+              </article>
+            ))}
+          </div>
+        )
+      }
+    </section>
+
+    <!-- 2. Add Inventory Item + Catalog Table -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <section class="lg:col-span-5 bg-white border border-brand-stone/70 rounded-card p-5 space-y-4" aria-labelledby="add-item-heading">
+        <h2 id="add-item-heading" class="text-lg font-bold text-brand-pine">
+          2. Tambah Barang Inventaris
+        </h2>
+
+        <form action="/api/admin/logistics" method="POST" class="space-y-3">
+          <input type="hidden" name="action" value="add_item" />
+
+          <div>
+            <label for="item-name" class="block text-xs font-bold text-brand-pine mb-1">
+              Nama Barang <span aria-hidden="true" class="text-brand-terracotta">*</span>
+            </label>
+            <input id="item-name" name="name" type="text" required placeholder="Contoh: Tenda Lipat 3x3m" class="w-full" />
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label for="item-cat" class="block text-xs font-bold text-brand-pine mb-1">Kategori</label>
+              <select id="item-cat" name="category" class="w-full">
+                {Object.entries(LOGISTICS_CATEGORY_LABELS).map(([k, v]) => (
+                  <option value={k}>{v}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label for="item-qty" class="block text-xs font-bold text-brand-pine mb-1">Jumlah Total</label>
+              <input id="item-qty" name="total_quantity" type="number" min="0" value="1" required class="w-full" />
+            </div>
+          </div>
+
+          <div>
+            <label for="item-cond" class="block text-xs font-bold text-brand-pine mb-1">Kondisi</label>
+            <select id="item-cond" name="condition" class="w-full">
+              {Object.entries(LOGISTICS_CONDITION_LABELS).map(([k, v]) => (
+                <option value={k}>{v}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label for="item-desc" class="block text-xs font-bold text-brand-pine mb-1">Keterangan (Opsional)</label>
+            <input
+              id="item-desc"
+              name="description"
+              type="text"
+              maxlength="500"
+              placeholder="Contoh: Disimpan di pos satpam utama"
+              class="w-full"
+            />
+          </div>
+
+          <button
+            type="submit"
+            class="w-full min-h-[46px] px-4 py-2 rounded-control bg-brand-forest text-white font-bold text-sm hover:bg-brand-ink"
+          >
+            Simpan ke Katalog
+          </button>
+        </form>
+      </section>
+
+      <section class="lg:col-span-7 bg-white border border-brand-stone/70 rounded-card p-5 space-y-4" aria-labelledby="inv-list-heading">
+        <h2 id="inv-list-heading" class="text-lg font-bold text-brand-pine">
+          3. Daftar Inventaris Komplek ({items.length})
+        </h2>
+
+        {
+          items.length === 0 ? (
+            <p class="text-sm text-brand-muted">Belum ada barang di katalog logistik.</p>
+          ) : (
+            <div class="space-y-3">
+              {items.map((item) => (
+                <div class="p-3.5 rounded-control bg-brand-cream/60 border border-brand-stone/60 space-y-2.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p class="font-extrabold text-brand-pine text-sm">{item.name}</p>
+                      <p class="text-xs text-brand-muted">
+                        {LOGISTICS_CATEGORY_LABELS[item.category]} &middot; Tersedia {item.available_quantity} / {item.total_quantity} unit
+                      </p>
+                    </div>
+                    <form action="/api/admin/logistics" method="POST">
+                      <input type="hidden" name="action" value="delete_item" />
+                      <input type="hidden" name="item_id" value={item.id} />
+                      <button
+                        type="submit"
+                        class="min-h-[40px] px-3 py-1 rounded-control border border-brand-stone bg-white text-xs font-semibold text-brand-muted hover:border-brand-alert hover:text-brand-alert"
+                      >
+                        Hapus
+                      </button>
+                    </form>
+                  </div>
+
+                  <form action="/api/admin/logistics" method="POST" class="flex flex-wrap items-end gap-2">
+                    <input type="hidden" name="action" value="update_item" />
+                    <input type="hidden" name="item_id" value={item.id} />
+                    <div>
+                      <label for={`tot-${item.id}`} class="block text-[11px] font-bold text-brand-muted">Total</label>
+                      <input
+                        id={`tot-${item.id}`}
+                        name="total_quantity"
+                        type="number"
+                        min="0"
+                        value={item.total_quantity}
+                        class="w-20 text-xs !min-h-[40px] !py-1"
+                      />
+                    </div>
+                    <div>
+                      <label for={`avl-${item.id}`} class="block text-[11px] font-bold text-brand-muted">Tersedia</label>
+                      <input
+                        id={`avl-${item.id}`}
+                        name="available_quantity"
+                        type="number"
+                        min="0"
+                        value={item.available_quantity}
+                        class="w-20 text-xs !min-h-[40px] !py-1"
+                      />
+                    </div>
+                    <div>
+                      <label for={`cnd-${item.id}`} class="block text-[11px] font-bold text-brand-muted">Kondisi</label>
+                      <select
+                        id={`cnd-${item.id}`}
+                        name="condition"
+                        class="text-xs !min-h-[40px] !py-1"
+                      >
+                        {Object.entries(LOGISTICS_CONDITION_LABELS).map(([k, v]) => (
+                          <option value={k} selected={item.condition === k}>{v}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <button
+                      type="submit"
+                      class="min-h-[40px] px-3 py-1.5 rounded-control border border-brand-forest bg-white text-brand-ink text-xs font-bold hover:bg-brand-forest hover:text-white"
+                    >
+                      Update
+                    </button>
+                  </form>
+                </div>
+              ))}
+            </div>
+          )
+        }
+      </section>
+    </div>
+
+    {
+      completedLoans.length > 0 && (
+        <section aria-labelledby="done-loans-heading" class="space-y-3">
+          <h2 id="done-loans-heading" class="text-lg font-bold text-brand-pine">
+            4. Riwayat Peminjaman Selesai ({completedLoans.length})
+          </h2>
+          <div class="bg-white border border-brand-stone/70 rounded-card divide-y divide-brand-stone/40">
+            {completedLoans.slice(0, 20).map((loan) => (
+              <div class="px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div>
+                  <span class="font-bold text-brand-pine">{loan.houses?.display_label ?? 'Unit'}</span>
+                  {' · '}
+                  <span class="text-brand-pine">{loan.logistics_items?.name ?? 'Barang'} ({loan.quantity} unit)</span>
+                  <span class="text-brand-muted"> &middot; {loan.borrow_date} s.d. {loan.return_date}</span>
+                </div>
+                <span class="font-bold text-brand-muted">
+                  {LOAN_STATUS_LABELS[loan.status] ?? loan.status}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )
+    }
+  </div>
+</AppShell>

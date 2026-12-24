@@ -40,6 +40,8 @@ const navItems: NavItem[] = isAdmin
         badgeCount: unreadChangeCount,
       },
       { href: '/admin/berita', label: 'Berita & Darurat', shortLabel: 'Berita' },
+      { href: '/admin/kesepakatan', label: 'Kesepakatan', shortLabel: 'Task' },
+      { href: '/admin/logistik', label: 'Logistik', shortLabel: 'Logistik' },
       { href: '/admin/pengurus', label: 'Kepengurusan', shortLabel: 'Pengurus' },
       { href: '/', label: 'Beranda', shortLabel: 'Home' },
     ]
@@ -47,6 +49,8 @@ const navItems: NavItem[] = isAdmin
       { href: '/', label: 'Beranda', shortLabel: 'Beranda' },
       { href: '/pembayaran', label: 'Pembayaran', shortLabel: 'Bayar' },
       { href: '/kas', label: 'Kas Komplek', shortLabel: 'Kas' },
+      { href: '/kesepakatan', label: 'Kesepakatan', shortLabel: 'Task' },
+      { href: '/logistik', label: 'Logistik', shortLabel: 'Logistik' },
       { href: '/profil', label: 'Data Keluarga', shortLabel: 'Keluarga' },
       { href: '/riwayat', label: 'Riwayat Data', shortLabel: 'Riwayat' },
       { href: '/pengurus', label: 'Kepengurusan', shortLabel: 'Pengurus' },
@@ -78,7 +82,7 @@ function isActive(href: string): boolean {
         </a>
       </div>
 
-      <nav class="flex-1 px-3 py-5 space-y-1.5" aria-label="Menu utama">
+      <nav class="flex-1 overflow-y-auto px-3 py-5 space-y-1.5" aria-label="Menu utama">
         <p class="px-3 pb-2 text-xs font-bold uppercase tracking-wider text-brand-muted">
           {isAdmin ? 'Panel Pengurus' : 'Menu Warga'}
         </p>
