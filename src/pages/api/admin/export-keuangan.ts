@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { formatTransferDateTime } from '../../../lib/billing';
 import { createSupabaseServerClient } from '../../../lib/supabase';
 
 function csvCell(value: unknown): string {
@@ -54,7 +55,7 @@ export const GET: APIRoute = async ({ request, cookies, locals, url }) => {
     lines.push(
       [
         'PEMASUKAN',
-        p.transfer_date,
+        formatTransferDateTime(p.transfer_date),
         p.receipt_number ?? '',
         p.houses?.display_label ?? '',
         `Iuran (${p.sender_name || '-'})`,

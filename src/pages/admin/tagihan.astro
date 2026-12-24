@@ -4,6 +4,7 @@ import {
   INDONESIAN_MONTHS,
   formatBillingPeriod,
   formatRupiah,
+  formatTransferDateTime,
 } from '../../lib/billing';
 import { createSupabaseServerClient } from '../../lib/supabase';
 
@@ -190,7 +191,7 @@ const periodLabel = formatBillingPeriod(year, month);
                   </div>
                   <p class="text-sm text-brand-pine">{pay.billing_items?.title ?? 'Iuran Bulanan'}</p>
                   <p class="text-xs text-brand-muted">
-                    Pengirim: {pay.sender_name || '-'} &middot; Tanggal transfer: {pay.transfer_date}
+                    Pengirim: {pay.sender_name || '-'} &middot; Waktu transfer: {formatTransferDateTime(pay.transfer_date)}
                   </p>
                   <div class="pt-1">
                     <button
@@ -198,7 +199,7 @@ const periodLabel = formatBillingPeriod(year, month);
                       data-proof-trigger
                       data-proof-url={`/api/payments/proof/${pay.id}`}
                       data-proof-title={`Bukti Transfer ${pay.houses?.display_label ?? 'Unit'}`}
-                      data-proof-meta={`${formatRupiah(pay.amount_paid)} · Pengirim: ${pay.sender_name || '-'} · ${pay.transfer_date}`}
+                      data-proof-meta={`${formatRupiah(pay.amount_paid)} · Pengirim: ${pay.sender_name || '-'} · ${formatTransferDateTime(pay.transfer_date)}`}
                       class="inline-flex items-center min-h-[44px] px-3 py-1.5 rounded-control border border-brand-forest bg-brand-cream text-brand-ink text-xs font-bold hover:bg-brand-forest hover:text-white"
                     >
                       Lihat Bukti Transfer

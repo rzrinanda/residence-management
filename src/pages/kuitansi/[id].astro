@@ -1,6 +1,6 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
-import { formatBillingPeriod, formatRupiah } from '../../lib/billing';
+import { formatBillingPeriod, formatRupiah, formatTransferDateTime } from '../../lib/billing';
 import { createSupabaseServerClient } from '../../lib/supabase';
 
 const { session } = Astro.locals;
@@ -122,9 +122,13 @@ const dateFmt = new Intl.DateTimeFormat('id-ID', {
                 <dd class="font-bold text-brand-pine">{receipt.sender_name || '-'}</dd>
               </div>
               <div>
+                <dt class="text-xs text-brand-muted">Waktu Transfer</dt>
+                <dd class="font-bold text-brand-pine">{formatTransferDateTime(receipt.transfer_date)}</dd>
+              </div>
+              <div>
                 <dt class="text-xs text-brand-muted">Dikonfirmasi Admin</dt>
                 <dd class="font-bold text-brand-pine">
-                  {receipt.verified_at ? dateFmt.format(new Date(receipt.verified_at)) : receipt.transfer_date}
+                  {receipt.verified_at ? dateFmt.format(new Date(receipt.verified_at)) : formatTransferDateTime(receipt.transfer_date)}
                 </dd>
               </div>
             </dl>

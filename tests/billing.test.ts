@@ -6,6 +6,9 @@ import {
   filterBillableActiveHouses,
   formatBillingPeriod,
   formatRupiah,
+  formatTransferDateTime,
+  getCurrentWibDateTimeLocal,
+  parseTransferDateTimeInput,
 } from '../src/lib/billing';
 
 describe('Sprint 4 billing engine and receipt formatting', () => {
@@ -53,5 +56,20 @@ describe('Sprint 4 billing engine and receipt formatting', () => {
       sampahAmount: 30000,
       keamananAmount: 70000,
     })).toBeNull();
+  });
+
+  it('parses and formats transfer timestamps up to hour and minute in WIB', () => {
+    expect(parseTransferDateTimeInput('2026-12-25T06:51')).toBe('2026-12-25T06:51:00+07:00');
+    expect(parseTransferDateTimeInput('2026-12-25 14:35')).toBe('2026-12-25T14:35:00+07:00');
+    expect(parseTransferDateTimeInput('2026-12-25')).toBe('2026-12-25T00:00:00+07:00');
+
+    const formatted = formatTransferDateTime('2026-12-25T06:51:00+07:00');
+    expect(formatted).toContain('25');
+    expect(formatted).toContain('2026');
+    expect(formatted).toMatch(/06[.:]51/);
+    expect(formatted).toContain('WIB');
+
+    const localDefault = getCurrentWibDateTimeLocal(new Date('2026-12-24T23:51:00.000Z'));
+    expect(localDefault).toBe('2026-12-25T06:51');
   });
 });

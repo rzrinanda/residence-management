@@ -73,3 +73,73 @@ export function buildWhatsAppReminderUrl(params: {
 
   return `https://wa.me/${normalized}?text=${encodeURIComponent(message)}`;
 }
+
+const WIB_LOCAL_PARTS = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Jakarta',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
+const WIB_DISPLAY_FMT = new Intl.DateTimeFormat('id-ID', {
+  timeZone: 'Asia/Jakarta',
+  day: '2-digit',
+  month: 'short',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
+/**
+ * Returns current WIB time formatted as YYYY-MM-DDTHH:mm for <input type="datetime-local">.
+ */
+export function getCurrentWibDateTimeLocal(date: Date = new Date()): string {
+  const parts = WIB_LOCAL_PARTS.formatToParts(date);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '00';
+  const hour = get('hour') === '24' ? '00' : get('hour');
+  return `${get('year')}-${get('month')}-${get('day')}T${hour}:${get('minute')}`;
+}
+
+/**
+ * Parses a datetime-local value (YYYY-MM-DDTHH:mm), space-separated date+time,
+ * or legacy YYYY-MM-DD string as Asia/Jakarta (+07:00) into an ISO timestamp string.
+ */
+export function parseTransferDateTimeInput(raw: string, fallback: Date = new Date()): string {
+  const trimmed = raw.trim();
+  const dtMatch = trimmed.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/);
+  if (dtMatch) {
+    const [, datePart, hh, mm, ss] = dtMatch;
+    const candidate = `${datePart}T${hh}:${mm}:${ss ?? '00'}+07:00`;
+    if (!Number.isNaN(Date.parse(candidate))) {
+      return candidate;
+    }
+  }
+
+  const dateOnlyMatch = trimmed.match(/^(\d{4}-\d{2}-\d{2})$/);
+  if (dateOnlyMatch) {
+    const candidate = `${dateOnlyMatch[1]}T00:00:00+07:00`;
+    if (!Number.isNaN(Date.parse(candidate))) {
+      return candidate;
+    }
+  }
+
+  if (trimmed && !Number.isNaN(Date.parse(trimmed))) {
+    return new Date(trimmed).toISOString();
+  }
+
+  return fallback.toISOString();
+}
+
+/**
+ * Formats a stored transfer timestamp in WIB up to hour and minute (e.g. "25 Des 2026, 06.51 WIB").
+ */
+export function formatTransferDateTime(value: string | null | undefined): string {
+  if (!value) return '-';
+  const parsed = Date.parse(value);
+  if (Number.isNaN(parsed)) return value;
+  return `${WIB_DISPLAY_FMT.format(new Date(parsed))} WIB`;
+}

@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { parseTransferDateTimeInput } from '../../../lib/billing';
 import { isSameOriginPost } from '../../../lib/domain';
 import { createSupabaseServerClient } from '../../../lib/supabase';
 
@@ -32,7 +33,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
   const billingItemId = String(form.get('billing_item_id') ?? '').trim();
   const bankAccountId = String(form.get('bank_account_id') ?? '').trim() || null;
   const senderName = String(form.get('sender_name') ?? '').trim().slice(0, 120);
-  const transferDate = String(form.get('transfer_date') ?? '').trim() || new Date().toISOString().slice(0, 10);
+  const transferDate = parseTransferDateTimeInput(String(form.get('transfer_date') ?? ''));
   const proofFile = form.get('proof_file');
 
   if (!billingItemId) {

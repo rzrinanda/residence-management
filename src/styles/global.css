@@ -51,6 +51,7 @@
   input[type="search"],
   input[type="number"],
   input[type="tel"],
+  input[type="datetime-local"],
   select,
   textarea {
     font: inherit;
@@ -74,6 +75,8 @@
   input[type="password"]:hover,
   input[type="search"]:hover,
   input[type="number"]:hover,
+  input[type="tel"]:hover,
+  input[type="datetime-local"]:hover,
   select:hover,
   textarea:hover {
     border-color: #2e7635;

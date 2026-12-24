@@ -1,6 +1,6 @@
 ---
 import AppShell from '../layouts/AppShell.astro';
-import { formatBillingPeriod, formatRupiah } from '../lib/billing';
+import { formatBillingPeriod, formatRupiah, getCurrentWibDateTimeLocal } from '../lib/billing';
 import { createSupabaseServerClient } from '../lib/supabase';
 
 const { session } = Astro.locals;
@@ -68,7 +68,7 @@ if (supabase) {
 }
 
 const payableBills = bills.filter((b) => b.status === 'unpaid' || b.status === 'rejected');
-const todayIso = new Date().toISOString().slice(0, 10);
+const nowWibLocal = getCurrentWibDateTimeLocal();
 ---
 
 <AppShell
@@ -202,9 +202,16 @@ const todayIso = new Date().toISOString().slice(0, 10);
 
             <div>
               <label for="pay-date" class="block text-sm font-bold text-brand-pine mb-1">
-                Tanggal Transfer
+                Tanggal &amp; Jam Transfer <span aria-hidden="true" class="text-brand-terracotta">*</span>
               </label>
-              <input id="pay-date" name="transfer_date" type="text" value={todayIso} class="w-full" />
+              <input
+                id="pay-date"
+                name="transfer_date"
+                type="datetime-local"
+                value={nowWibLocal}
+                required
+                class="w-full"
+              />
             </div>
 
             <div class="sm:col-span-2">
