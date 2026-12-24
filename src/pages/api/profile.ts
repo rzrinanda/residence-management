@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { isSameOriginPost } from '../../lib/domain';
+import { recordResidentChangeLog } from '../../lib/history';
 import { createSupabaseServerClient } from '../../lib/supabase';
 
 function redirectProfil(params: Record<string, string>): Response {
@@ -15,7 +16,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
     return new Response('Permintaan tidak diizinkan.', { status: 403 });
   }
 
-  const { profile } = locals.session;
+  const { profile, house } = locals.session;
   if (!profile) {
     return new Response(null, { status: 303, headers: { Location: '/login' } });
   }
@@ -48,6 +49,22 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
 
   if (error) {
     return redirectProfil({ error: `Gagal memperbarui profil: ${error.message}` });
+  }
+
+  if (house) {
+    await recordResidentChangeLog(supabase, {
+      houseId: house.id,
+      actorId: profile.id,
+      category: 'profil',
+      action: 'update_profile',
+      summary: `Memperbarui data Kepala Keluarga unit ${house.display_label} (${full_name}).`,
+      beforeData: {
+        full_name: profile.full_name,
+        phone: profile.phone,
+        kk_number: profile.kk_number,
+      },
+      afterData: { full_name, phone, kk_number },
+    });
   }
 
   return redirectProfil({ notice: 'Data Kepala Keluarga berhasil diperbarui.' });

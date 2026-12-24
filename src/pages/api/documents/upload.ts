@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { isSameOriginPost } from '../../../lib/domain';
+import { recordResidentChangeLog } from '../../../lib/history';
 import { createSupabaseServerClient } from '../../../lib/supabase';
 
 const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -81,6 +82,15 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
   }
 
   const label = docType === 'ktp' ? 'KTP' : docType === 'kk' ? 'Kartu Keluarga' : 'Foto Profil';
+  await recordResidentChangeLog(supabase, {
+    houseId: house.id,
+    actorId: profile.id,
+    category: 'dokumen',
+    action: 'upload_document',
+    summary: `Mengunggah atau memperbarui dokumen ${label} unit ${house.display_label}.`,
+    afterData: { doc_type: docType, file_size_bytes: file.size },
+  });
+
   return redirectProfil({
     notice: `${label} berhasil diunggah ke ruang penyimpanan privat.`,
   });

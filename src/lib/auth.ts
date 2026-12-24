@@ -28,6 +28,7 @@ export interface SessionContext {
   userId: string | null;
   profile: UserProfile | null;
   house: UserHouse | null;
+  unreadChangeCount: number;
 }
 
 export async function loadSessionContext(
@@ -42,6 +43,7 @@ export async function loadSessionContext(
       userId: null,
       profile: null,
       house: null,
+      unreadChangeCount: 0,
     };
   }
 
@@ -53,6 +55,7 @@ export async function loadSessionContext(
       userId: null,
       profile: null,
       house: null,
+      unreadChangeCount: 0,
     };
   }
 
@@ -64,6 +67,7 @@ export async function loadSessionContext(
       userId: null,
       profile: null,
       house: null,
+      unreadChangeCount: 0,
     };
   }
 
@@ -81,14 +85,23 @@ export async function loadSessionContext(
       userId: null,
       profile: null,
       house: null,
+      unreadChangeCount: 0,
     };
   }
 
-  const { data: house } = await supabase
-    .from('houses')
-    .select('id, block, house_number, display_label, status, occupancy_type, deactivated_reason')
-    .eq('head_of_household_id', userId)
-    .maybeSingle();
+  const [{ data: house }, unreadRes] = await Promise.all([
+    supabase
+      .from('houses')
+      .select('id, block, house_number, display_label, status, occupancy_type, deactivated_reason')
+      .eq('head_of_household_id', userId)
+      .maybeSingle(),
+    profile.role === 'admin'
+      ? supabase
+          .from('resident_change_logs')
+          .select('*', { count: 'exact', head: true })
+          .eq('is_read_by_admin', false)
+      : Promise.resolve({ count: 0 }),
+  ]);
 
   return {
     supabaseConfigured: true,
@@ -96,5 +109,6 @@ export async function loadSessionContext(
     userId,
     profile: profile as UserProfile,
     house: (house as UserHouse | null) ?? null,
+    unreadChangeCount: unreadRes.count ?? 0,
   };
 }

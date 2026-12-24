@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { isSameOriginPost, sanitizeNik } from '../../lib/domain';
+import { recordResidentChangeLog } from '../../lib/history';
 import { createSupabaseServerClient } from '../../lib/supabase';
 
 const VALID_RELATIONS = new Set(['pasangan', 'anak', 'orang_tua', 'kerabat', 'art', 'lainnya']);
@@ -57,6 +58,15 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
       return redirectProfil({ error: `Gagal menambah penghuni: ${error.message}` });
     }
 
+    await recordResidentChangeLog(supabase, {
+      houseId: house.id,
+      actorId: profile.id,
+      category: 'penghuni',
+      action: 'add_member',
+      summary: `Menambahkan penghuni ${full_name} (${relationship}) di unit ${house.display_label}.`,
+      afterData: { full_name, relationship, phone },
+    });
+
     return redirectProfil({ notice: `${full_name} berhasil ditambahkan ke daftar penghuni rumah.` });
   }
 
@@ -77,6 +87,17 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
       return redirectProfil({ error: 'Gagal mengubah status penghuni.' });
     }
 
+    await recordResidentChangeLog(supabase, {
+      houseId: house.id,
+      actorId: profile.id,
+      category: 'penghuni',
+      action: 'toggle_member',
+      summary: nextActive
+        ? `Mengaktifkan kembali salah satu penghuni di unit ${house.display_label}.`
+        : `Menonaktifkan salah satu penghuni di unit ${house.display_label}.`,
+      afterData: { member_id: memberId, is_active: nextActive },
+    });
+
     return redirectProfil({
       notice: nextActive ? 'Penghuni diaktifkan kembali.' : 'Penghuni ditandai tidak lagi tinggal di rumah.',
     });
@@ -92,6 +113,15 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
     if (error) {
       return redirectProfil({ error: 'Gagal menghapus data penghuni.' });
     }
+
+    await recordResidentChangeLog(supabase, {
+      houseId: house.id,
+      actorId: profile.id,
+      category: 'penghuni',
+      action: 'delete_member',
+      summary: `Menghapus data penghuni tambahan dari unit ${house.display_label}.`,
+      beforeData: { member_id: memberId },
+    });
 
     return redirectProfil({ notice: 'Data penghuni dihapus.' });
   }

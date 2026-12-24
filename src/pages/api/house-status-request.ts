@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { isSameOriginPost } from '../../lib/domain';
+import { recordResidentChangeLog } from '../../lib/history';
 import { createSupabaseServerClient } from '../../lib/supabase';
 
 function redirectHome(params: Record<string, string>): Response {
@@ -59,6 +60,18 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
   if (error) {
     return redirectHome({ error: 'Gagal mengirim pengajuan. Coba kembali.' });
   }
+
+  await recordResidentChangeLog(supabase, {
+    houseId: house.id,
+    actorId: profile.id,
+    category: 'hunian',
+    action: 'request_house_status',
+    summary:
+      targetStatus === 'inactive'
+        ? `Mengajukan penonaktifan rumah kosong unit ${house.display_label}: ${reason}`
+        : `Mengajukan pengaktifan kembali unit ${house.display_label}: ${reason}`,
+    afterData: { target_status: targetStatus, reason },
+  });
 
   return redirectHome({
     notice:

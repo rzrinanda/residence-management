@@ -187,6 +187,46 @@ const docSlots: Array<{ type: 'ktp' | 'kk' | 'photo'; title: string; hint: strin
             Simpan Data Kepala Keluarga
           </button>
         </form>
+
+        {
+          session.house && (
+            <form action="/api/house-occupancy" method="POST" class="mt-6 pt-5 border-t border-brand-stone/50 space-y-3">
+              <fieldset class="space-y-2">
+                <legend class="text-sm font-bold text-brand-pine">
+                  Status Penempatan Unit {session.house.display_label}
+                </legend>
+                <p class="text-xs text-brand-muted">
+                  Pilih kondisi hunian saat ini. Perubahan akan tercatat di riwayat dan mengirimkan notifikasi ke Admin.
+                </p>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                  {[
+                    { value: 'owner', label: 'Dihuni Pemilik' },
+                    { value: 'tenant', label: 'Kontrak' },
+                    { value: 'vacant', label: 'Kosong' },
+                  ].map((opt) => (
+                    <label class="flex items-center gap-2 p-2.5 rounded-control border border-brand-stone/70 bg-brand-cream/60 text-xs font-bold text-brand-pine">
+                      <input
+                        type="radio"
+                        name="occupancy_type"
+                        value={opt.value}
+                        checked={session.house?.occupancy_type === opt.value}
+                        class="w-4 h-4"
+                      />
+                      <span>{opt.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <button
+                type="submit"
+                data-loading-text="Memperbarui..."
+                class="min-h-[44px] px-4 py-2 rounded-control border border-brand-forest bg-brand-cream text-brand-ink font-bold text-xs hover:bg-brand-forest hover:text-white"
+              >
+                Simpan Status Penempatan
+              </button>
+            </form>
+          )
+        }
       </section>
 
       <!-- Private Documents Upload (KTP, KK, Photo) -->

@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { evaluateProfileCompleteness } from '../../../lib/profile-completeness';
 import { createSupabaseServerClient } from '../../../lib/supabase';
 
 function csvCell(value: unknown): string {
@@ -42,6 +43,7 @@ export const GET: APIRoute = async ({ request, cookies, locals }) => {
     'No HP',
     'No KK',
     'Jumlah Penghuni Tambahan Aktif',
+    'Kelengkapan Data (%)',
     'Status KTP',
     'Status KK',
   ];
@@ -60,6 +62,14 @@ export const GET: APIRoute = async ({ request, cookies, locals }) => {
     const activeMembers = (row.household_members ?? []).filter((m) => m.is_active).length;
     const ktp = (row.resident_documents ?? []).find((d) => d.doc_type === 'ktp');
     const kk = (row.resident_documents ?? []).find((d) => d.doc_type === 'kk');
+    const completeness = p
+      ? evaluateProfileCompleteness({
+          fullName: p.full_name,
+          phone: p.phone,
+          kkNumber: p.kk_number,
+          documents: row.resident_documents ?? [],
+        }).percentage
+      : 0;
 
     lines.push(
       [
@@ -71,6 +81,7 @@ export const GET: APIRoute = async ({ request, cookies, locals }) => {
         p?.phone ?? '',
         p?.kk_number ?? '',
         activeMembers,
+        `${completeness}%`,
         ktp ? ktp.verification_status : 'belum_unggah',
         kk ? kk.verification_status : 'belum_unggah',
       ]

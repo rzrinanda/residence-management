@@ -1,0 +1,253 @@
+---
+import AppShell from '../layouts/AppShell.astro';
+import {
+  CHANGE_CATEGORY_LABELS,
+  buildHistoryHref,
+  parseHistoryQuery,
+  type ChangeCategory,
+} from '../lib/history';
+import { createSupabaseServerClient } from '../lib/supabase';
+
+const { session } = Astro.locals;
+if (!session.profile) {
+  return Astro.redirect('/login');
+}
+
+const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
+const hq = parseHistoryQuery(Astro.url.searchParams);
+
+interface ChangeLogRow {
+  id: string;
+  category: ChangeCategory;
+  action: string;
+  summary: string;
+  is_read_by_admin: boolean;
+  created_at: string;
+}
+
+let logs: ChangeLogRow[] = [];
+let totalCount = 0;
+
+if (supabase && session.house) {
+  let query = supabase
+    .from('resident_change_logs')
+    .select('id, category, action, summary, is_read_by_admin, created_at', { count: 'exact' })
+    .eq('house_id', session.house.id);
+
+  if (hq.category !== 'all') {
+    query = query.eq('category', hq.category);
+  }
+  if (hq.q) {
+    query = query.ilike('summary', `%${hq.q}%`);
+  }
+
+  if (hq.sort === 'oldest') {
+    query = query.order('created_at', { ascending: true });
+  } else if (hq.sort === 'category_asc') {
+    query = query.order('category', { ascending: true }).order('created_at', { ascending: false });
+  } else if (hq.sort === 'category_desc') {
+    query = query.order('category', { ascending: false }).order('created_at', { ascending: false });
+  } else {
+    query = query.order('created_at', { ascending: false });
+  }
+
+  const { data, count } = await query.range(hq.from, hq.to);
+  if (data) logs = data as ChangeLogRow[];
+  totalCount = count ?? logs.length;
+}
+
+const totalPages = Math.max(1, Math.ceil(totalCount / hq.pageSize));
+const dateFmt = new Intl.DateTimeFormat('id-ID', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+});
+---
+
+<AppShell
+  title="Riwayat Perubahan Data"
+  currentPath="/riwayat"
+  profile={session.profile}
+  house={session.house}
+>
+  <div class="space-y-6">
+    <header>
+      <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
+        Aktivitas Unit {session.house?.display_label ?? ''}
+      </p>
+      <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
+        Riwayat Perubahan Data Anda
+      </h1>
+      <p class="text-sm text-brand-muted mt-1">
+        Setiap perubahan data Kepala Keluarga, penghuni, dokumen privat, dan status penempatan tercatat rapi di sini.
+      </p>
+    </header>
+
+    <!-- Filter, Sort & Page Size Controls -->
+    <search class="bg-white border border-brand-stone/70 rounded-card p-4">
+      <form action="/riwayat" method="GET" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+        <div class="lg:col-span-4">
+          <label for="rh-q" class="block text-xs font-bold text-brand-pine mb-1">Cari Keterangan</label>
+          <input id="rh-q" name="q" type="search" value={hq.q} placeholder="Contoh: KTP, kontrak, penghuni" class="w-full" />
+        </div>
+
+        <div class="lg:col-span-2">
+          <label for="rh-cat" class="block text-xs font-bold text-brand-pine mb-1">Kategori</label>
+          <select id="rh-cat" name="category" class="w-full">
+            <option value="all" selected={hq.category === 'all'}>Semua</option>
+            {Object.entries(CHANGE_CATEGORY_LABELS).map(([k, label]) => (
+              <option value={k} selected={hq.category === k}>{label}</option>
+            ))}
+          </select>
+        </div>
+
+        <div class="lg:col-span-3">
+          <label for="rh-sort" class="block text-xs font-bold text-brand-pine mb-1">Urutkan</label>
+          <select id="rh-sort" name="sort" class="w-full">
+            <option value="newest" selected={hq.sort === 'newest'}>Terbaru</option>
+            <option value="oldest" selected={hq.sort === 'oldest'}>Terlama</option>
+            <option value="category_asc" selected={hq.sort === 'category_asc'}>Kategori A - Z</option>
+            <option value="category_desc" selected={hq.sort === 'category_desc'}>Kategori Z - A</option>
+          </select>
+        </div>
+
+        <div class="lg:col-span-1">
+          <label for="rh-limit" class="block text-xs font-bold text-brand-pine mb-1">Per Hal</label>
+          <select id="rh-limit" name="limit" class="w-full">
+            <option value="10" selected={hq.pageSize === 10}>10</option>
+            <option value="20" selected={hq.pageSize === 20}>20</option>
+            <option value="50" selected={hq.pageSize === 50}>50</option>
+          </select>
+        </div>
+
+        <div class="lg:col-span-2 flex gap-2">
+          <button
+            type="submit"
+            class="flex-1 min-h-[48px] px-4 py-2 rounded-control bg-brand-forest text-white text-sm font-bold hover:bg-brand-ink"
+          >
+            Terapkan
+          </button>
+          {(hq.q || hq.category !== 'all' || hq.sort !== 'newest' || hq.pageSize !== 20) && (
+            <a
+              href="/riwayat"
+              class="inline-flex items-center justify-center min-h-[48px] px-3 py-2 rounded-control border border-brand-stone text-brand-pine text-sm font-semibold"
+            >
+              Reset
+            </a>
+          )}
+        </div>
+      </form>
+    </search>
+
+    <!-- Paginated Results -->
+    <section aria-labelledby="rh-list-heading" class="space-y-3">
+      <h2 id="rh-list-heading" class="text-sm font-bold text-brand-muted">
+        Menampilkan {logs.length} dari {totalCount} catatan (Halaman {hq.page} dari {totalPages})
+      </h2>
+
+      {
+        logs.length === 0 ? (
+          <div class="bg-white border border-brand-stone/70 rounded-card p-6 text-sm text-brand-muted">
+            Belum ada catatan perubahan data yang cocok dengan filter ini.
+          </div>
+        ) : (
+          <div tabindex="0" role="region" aria-labelledby="rh-table-caption" class="table-wrapper">
+            <table class="gvub-table">
+              <caption id="rh-table-caption" class="visually-hidden">
+                Riwayat perubahan data warga unit rumah
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Waktu</th>
+                  <th scope="col">Kategori</th>
+                  <th scope="col">Ringkasan Perubahan</th>
+                  <th scope="col">Status Admin</th>
+                </tr>
+              </thead>
+              <tbody>
+                {logs.map((row) => (
+                  <tr>
+                    <th scope="row" class="text-xs font-bold text-brand-pine whitespace-nowrap">
+                      {dateFmt.format(new Date(row.created_at))}
+                    </th>
+                    <td data-label="Kategori">
+                      <span class="inline-flex items-center px-2.5 py-0.5 rounded-control bg-brand-cream border border-brand-stone text-xs font-bold text-brand-pine">
+                        {CHANGE_CATEGORY_LABELS[row.category] ?? row.category}
+                      </span>
+                    </td>
+                    <td data-label="Perubahan" class="text-sm text-brand-pine">{row.summary}</td>
+                    <td data-label="Status Admin">
+                      <span
+                        class:list={[
+                          'inline-flex items-center px-2.5 py-0.5 rounded-control text-xs font-bold',
+                          row.is_read_by_admin
+                            ? 'bg-brand-forest text-white'
+                            : 'bg-amber-100 text-amber-950 border border-amber-400',
+                        ]}
+                      >
+                        {row.is_read_by_admin ? 'Sudah Dibaca Admin' : 'Terkirim ke Admin'}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
+      }
+
+      {
+        totalPages > 1 && (
+          <nav aria-label="Navigasi halaman riwayat" class="flex items-center justify-between gap-3 pt-2">
+            <a
+              href={
+                hq.page > 1
+                  ? buildHistoryHref('/riwayat', {
+                      page: hq.page - 1,
+                      limit: hq.pageSize,
+                      category: hq.category,
+                      q: hq.q,
+                      sort: hq.sort,
+                    })
+                  : undefined
+              }
+              aria-disabled={hq.page <= 1 ? 'true' : undefined}
+              class:list={[
+                'inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-control border text-sm font-bold',
+                hq.page > 1
+                  ? 'bg-white border-brand-forest text-brand-ink hover:bg-brand-cream'
+                  : 'bg-brand-cream/60 border-brand-stone text-brand-muted pointer-events-none',
+              ]}
+            >
+              Sebelumnya
+            </a>
+            <span class="text-sm font-semibold text-brand-muted">
+              Halaman {hq.page} dari {totalPages}
+            </span>
+            <a
+              href={
+                hq.page < totalPages
+                  ? buildHistoryHref('/riwayat', {
+                      page: hq.page + 1,
+                      limit: hq.pageSize,
+                      category: hq.category,
+                      q: hq.q,
+                      sort: hq.sort,
+                    })
+                  : undefined
+              }
+              aria-disabled={hq.page >= totalPages ? 'true' : undefined}
+              class:list={[
+                'inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-control border text-sm font-bold',
+                hq.page < totalPages
+                  ? 'bg-white border-brand-forest text-brand-ink hover:bg-brand-cream'
+                  : 'bg-brand-cream/60 border-brand-stone text-brand-muted pointer-events-none',
+              ]}
+            >
+              Berikutnya
+            </a>
+          </nav>
+        )
+      }
+    </section>
+  </div>
+</AppShell>

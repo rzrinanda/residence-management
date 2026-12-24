@@ -19,6 +19,7 @@ interface Props {
 
 const { title, currentPath, profile, house, pendingCount = 0 } = Astro.props;
 const isAdmin = profile.role === 'admin';
+const unreadChangeCount = Astro.locals.session?.unreadChangeCount ?? 0;
 
 const navItems: NavItem[] = isAdmin
   ? [
@@ -32,6 +33,12 @@ const navItems: NavItem[] = isAdmin
         badgeCount: pendingCount,
       },
       { href: '/admin/warga', label: 'Data Warga', shortLabel: 'Warga' },
+      {
+        href: '/admin/riwayat',
+        label: 'Riwayat & Notif',
+        shortLabel: 'Riwayat',
+        badgeCount: unreadChangeCount,
+      },
       { href: '/admin/berita', label: 'Berita & Darurat', shortLabel: 'Berita' },
       { href: '/admin/pengurus', label: 'Kepengurusan', shortLabel: 'Pengurus' },
       { href: '/', label: 'Beranda', shortLabel: 'Home' },
@@ -41,6 +48,7 @@ const navItems: NavItem[] = isAdmin
       { href: '/pembayaran', label: 'Pembayaran', shortLabel: 'Bayar' },
       { href: '/kas', label: 'Kas Komplek', shortLabel: 'Kas' },
       { href: '/profil', label: 'Data Keluarga', shortLabel: 'Keluarga' },
+      { href: '/riwayat', label: 'Riwayat Data', shortLabel: 'Riwayat' },
       { href: '/pengurus', label: 'Kepengurusan', shortLabel: 'Pengurus' },
     ];
 

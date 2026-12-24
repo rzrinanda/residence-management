@@ -1,5 +1,7 @@
 ---
 import AppShell from '../../layouts/AppShell.astro';
+import { OCCUPANCY_LABELS } from '../../lib/history';
+import { evaluateProfileCompleteness } from '../../lib/profile-completeness';
 import { createSupabaseServerClient } from '../../lib/supabase';
 import { maskNik } from '../../lib/domain';
 
@@ -12,6 +14,7 @@ if (session.profile.role !== 'admin') {
 }
 
 const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
+const completenessFilter = Astro.url.searchParams.get('kelengkapan') ?? 'all';
 const notice = Astro.url.searchParams.get('notice') ?? '';
 const errorMsg = Astro.url.searchParams.get('error') ?? '';
 
@@ -19,6 +22,7 @@ interface WargaHouseRow {
   id: string;
   display_label: string;
   status: 'active' | 'inactive';
+  occupancy_type: 'owner' | 'tenant' | 'vacant';
   profiles: { full_name: string; nik: string | null; phone: string; kk_number: string } | null;
   household_members: Array<{ id: string; is_active: boolean }>;
   resident_documents: Array<{
@@ -28,7 +32,7 @@ interface WargaHouseRow {
   }>;
 }
 
-let residents: WargaHouseRow[] = [];
+let allResidents: WargaHouseRow[] = [];
 let pendingCount = 0;
 
 if (supabase) {
@@ -36,7 +40,7 @@ if (supabase) {
     supabase
       .from('houses')
       .select(
-        'id, display_label, status, profiles:head_of_household_id(full_name, nik, phone, kk_number), household_members(id, is_active), resident_documents(id, doc_type, verification_status)',
+        'id, display_label, status, occupancy_type, profiles:head_of_household_id(full_name, nik, phone, kk_number), household_members(id, is_active), resident_documents(id, doc_type, verification_status)',
       )
       .not('head_of_household_id', 'is', null)
       .order('block_prefix', { ascending: true })
@@ -54,14 +58,33 @@ if (supabase) {
   ]);
 
   if (housesRes.data) {
-    residents = housesRes.data as unknown as WargaHouseRow[];
+    allResidents = housesRes.data as unknown as WargaHouseRow[];
   }
   pendingCount = (regPendingRes.count ?? 0) + (statusPendingRes.count ?? 0);
 }
+
+const enrichedResidents = allResidents.map((item) => {
+  const completeness = evaluateProfileCompleteness({
+    fullName: item.profiles?.full_name ?? '',
+    phone: item.profiles?.phone ?? '',
+    kkNumber: item.profiles?.kk_number ?? '',
+    documents: item.resident_documents ?? [],
+  });
+  return { item, completeness };
+});
+
+const completeCount = enrichedResidents.filter((r) => r.completeness.isComplete).length;
+const incompleteCount = enrichedResidents.length - completeCount;
+
+const filteredResidents = enrichedResidents.filter((r) => {
+  if (completenessFilter === 'complete') return r.completeness.isComplete;
+  if (completenessFilter === 'incomplete') return !r.completeness.isComplete;
+  return true;
+});
 ---
 
 <AppShell
-  title="Data Warga dan Dokumen"
+  title="Data Warga dan Kelengkapan"
   currentPath="/admin/warga"
   profile={session.profile}
   house={session.house}
@@ -74,10 +97,10 @@ if (supabase) {
           Panel Pengurus GVUB LCS
         </p>
         <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
-          Data Warga dan Verifikasi Dokumen
+          Data Warga, Kelengkapan, dan Dokumen
         </h1>
         <p class="text-sm text-brand-muted mt-1">
-          Pantau kelengkapan data penghuni serta verifikasi dokumen KTP dan Kartu Keluarga secara privat.
+          Pantau persentase kelengkapan data setiap Kepala Keluarga, status penempatan rumah, serta verifikasi KTP dan KK.
         </p>
       </div>
       <a
@@ -87,6 +110,51 @@ if (supabase) {
         Unduh CSV Data Warga
       </a>
     </header>
+
+    <!-- Completeness Summary & Filter Bar -->
+    <div class="flex flex-wrap items-center justify-between gap-3 bg-white border border-brand-stone/70 rounded-card p-4">
+      <div class="text-sm text-brand-muted">
+        <span class="font-extrabold text-brand-forest">{completeCount}</span> lengkap 100%
+        &middot; <span class="font-extrabold text-brand-terracotta">{incompleteCount}</span> belum lengkap
+        &middot; total <span class="font-bold text-brand-pine">{enrichedResidents.length}</span> KK terdaftar
+      </div>
+
+      <div class="flex flex-wrap gap-2">
+        <a
+          href="/admin/warga"
+          class:list={[
+            'inline-flex items-center min-h-[40px] px-3 py-1 rounded-control text-xs font-bold border',
+            completenessFilter === 'all'
+              ? 'bg-brand-pine text-white border-brand-pine'
+              : 'bg-white text-brand-pine border-brand-stone',
+          ]}
+        >
+          Semua ({enrichedResidents.length})
+        </a>
+        <a
+          href="/admin/warga?kelengkapan=incomplete"
+          class:list={[
+            'inline-flex items-center min-h-[40px] px-3 py-1 rounded-control text-xs font-bold border',
+            completenessFilter === 'incomplete'
+              ? 'bg-brand-terracotta text-white border-brand-terracotta'
+              : 'bg-white text-brand-terracotta border-brand-stone',
+          ]}
+        >
+          Belum Lengkap ({incompleteCount})
+        </a>
+        <a
+          href="/admin/warga?kelengkapan=complete"
+          class:list={[
+            'inline-flex items-center min-h-[40px] px-3 py-1 rounded-control text-xs font-bold border',
+            completenessFilter === 'complete'
+              ? 'bg-brand-forest text-white border-brand-forest'
+              : 'bg-white text-brand-forest border-brand-stone',
+          ]}
+        >
+          Lengkap 100% ({completeCount})
+        </a>
+      </div>
+    </div>
 
     {
       notice && (
@@ -105,33 +173,37 @@ if (supabase) {
     }
 
     {
-      residents.length === 0 ? (
+      filteredResidents.length === 0 ? (
         <div class="bg-white border border-brand-stone/70 rounded-card p-6 text-sm text-brand-muted">
-          Belum ada warga yang mengaktifkan akun Kepala Keluarga.
+          Tidak ada data warga yang cocok dengan filter ini.
         </div>
       ) : (
         <div tabindex="0" role="region" aria-labelledby="warga-caption" class="table-wrapper">
           <table class="gvub-table">
             <caption id="warga-caption" class="visually-hidden">
-              Daftar warga aktif GVUB LCS beserta status dokumen KTP dan Kartu Keluarga
+              Daftar warga aktif GVUB LCS beserta persentase kelengkapan data dan status dokumen
             </caption>
             <thead>
               <tr>
-                <th scope="col">Unit</th>
+                <th scope="col">Unit &amp; Hunian</th>
                 <th scope="col">Kepala Keluarga</th>
-                <th scope="col">Penghuni</th>
+                <th scope="col">Kelengkapan Data</th>
                 <th scope="col">Dokumen KTP &amp; KK</th>
               </tr>
             </thead>
             <tbody>
-              {residents.map((item) => {
+              {filteredResidents.map(({ item, completeness }) => {
                 const activeMembers = (item.household_members ?? []).filter((m) => m.is_active).length;
                 const ktp = (item.resident_documents ?? []).find((d) => d.doc_type === 'ktp');
                 const kk = (item.resident_documents ?? []).find((d) => d.doc_type === 'kk');
+                const missingLabels = completeness.items.filter((i) => !i.completed).map((i) => i.label);
                 return (
                   <tr>
-                    <th scope="row" class="font-bold text-brand-pine whitespace-nowrap">
-                      {item.display_label}
+                    <th scope="row" class="whitespace-nowrap">
+                      <span class="block font-extrabold text-brand-pine">{item.display_label}</span>
+                      <span class="block text-xs text-brand-muted">
+                        {OCCUPANCY_LABELS[item.occupancy_type] ?? item.occupancy_type} &middot; {activeMembers} penghuni lain
+                      </span>
                     </th>
                     <td data-label="Kepala Keluarga">
                       <div>
@@ -141,8 +213,29 @@ if (supabase) {
                         </p>
                       </div>
                     </td>
-                    <td data-label="Penghuni">
-                      <span class="text-sm font-semibold text-brand-pine">{activeMembers} tambahan</span>
+                    <td data-label="Kelengkapan">
+                      <div class="min-w-[160px] space-y-1">
+                        <div class="flex items-center justify-between gap-2 text-xs font-bold">
+                          <span class={completeness.isComplete ? 'text-brand-forest' : 'text-brand-terracotta'}>
+                            {completeness.percentage}% ({completeness.completedCount}/{completeness.totalCount})
+                          </span>
+                        </div>
+                        <div class="w-full h-2 rounded-full bg-[#E7EEE6] overflow-hidden" aria-hidden="true">
+                          <div
+                            class:list={[
+                              'h-full rounded-full',
+                              completeness.isComplete ? 'bg-brand-forest' : 'bg-brand-terracotta',
+                            ]}
+                            style={`width: ${completeness.percentage}%;`}
+                          ></div>
+                        </div>
+                        {missingLabels.length > 0 && (
+                          <p class="text-[11px] text-brand-muted leading-snug">
+                            Kurang: {missingLabels.slice(0, 3).join(', ')}
+                            {missingLabels.length > 3 ? ` +${missingLabels.length - 3} lainnya` : ''}
+                          </p>
+                        )}
+                      </div>
                     </td>
                     <td data-label="Dokumen" class="cell-actions">
                       <div class="flex flex-col gap-2">
