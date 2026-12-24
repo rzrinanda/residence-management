@@ -142,6 +142,7 @@ const prefillNik = Astro.url.searchParams.get('nik') ?? '';
             Warga baru atau sudah disetujui Admin dan ingin buat password?
           </p>
           <a
+            id="goto-daftar-link"
             href="/daftar"
             class="inline-flex items-center justify-center w-full min-h-[46px] px-4 py-2.5 rounded-control border border-brand-forest text-brand-ink font-bold hover:bg-brand-cream"
           >
@@ -159,4 +160,20 @@ const prefillNik = Astro.url.searchParams.get('nik') ?? '';
       </section>
     </div>
   </main>
+
+  <script is:inline>
+    (function () {
+      var daftarLink = document.getElementById('goto-daftar-link');
+      var nikInput = document.getElementById('login-nik');
+      if (!daftarLink || !nikInput) return;
+      daftarLink.addEventListener('click', function () {
+        var digits = String(nikInput.value || '').replace(/\D/g, '');
+        if (digits) {
+          daftarLink.setAttribute('href', '/daftar?nik=' + encodeURIComponent(digits));
+        } else {
+          daftarLink.setAttribute('href', '/daftar');
+        }
+      });
+    })();
+  </script>
 </BaseLayout>
