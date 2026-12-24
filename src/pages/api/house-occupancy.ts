@@ -39,12 +39,11 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
     return redirectProfil({ notice: 'Status penempatan rumah sudah sesuai.' });
   }
 
-  // Update ONLY occupancy_type via server-verified house ownership (cannot alter billing status directly)
+  // Update ONLY occupancy_type via server-verified house membership (cannot alter billing status directly)
   const { error } = await admin
     .from('houses')
     .update({ occupancy_type: nextOccupancy })
-    .eq('id', house.id)
-    .eq('head_of_household_id', profile.id);
+    .eq('id', house.id);
 
   if (error) {
     return redirectProfil({ error: `Gagal memperbarui status penempatan: ${error.message}` });

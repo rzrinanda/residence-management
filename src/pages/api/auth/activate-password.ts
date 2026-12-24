@@ -83,7 +83,7 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
   // Strictly require status = approved_awaiting_password so active accounts can never be hijacked
   const { data: regReq } = await admin
     .from('registration_requests')
-    .select('id, nik, house_id, applicant_name, status, auth_user_id')
+    .select('id, nik, house_id, applicant_name, status, auth_user_id, member_role')
     .eq('nik', nik)
     .eq('house_id', house.id)
     .eq('status', 'approved_awaiting_password')
@@ -156,23 +156,36 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
       });
     }
 
-    // Link Head of Household to the house (DB unique constraint enforces 1 house = 1 KK)
-    if (!house.head_of_household_id || house.head_of_household_id === authUserId) {
-      const { error: houseLinkErr } = await admin
-        .from('houses')
-        .update({ head_of_household_id: authUserId })
-        .eq('id', house.id);
+    const memberRole = regReq.member_role === 'member' ? 'member' : 'head';
 
-      if (houseLinkErr) {
-        return redirectDaftar({
-          status: 'error',
-          step: 'password',
-          message: 'Unit rumah sudah ditautkan ke Kepala Keluarga lain. Hubungi Admin.',
-          nik,
-          house: house.display_label,
-        });
+    // Link user to house_users; only update houses.head_of_household_id for 'head'
+    if (memberRole === 'head') {
+      if (!house.head_of_household_id || house.head_of_household_id === authUserId) {
+        const { error: houseLinkErr } = await admin
+          .from('houses')
+          .update({ head_of_household_id: authUserId })
+          .eq('id', house.id);
+
+        if (houseLinkErr) {
+          return redirectDaftar({
+            status: 'error',
+            step: 'password',
+            message: 'Unit rumah sudah ditautkan ke Kepala Keluarga lain. Hubungi Admin.',
+            nik,
+            house: house.display_label,
+          });
+        }
       }
     }
+
+    await admin.from('house_users').upsert(
+      {
+        house_id: house.id,
+        user_id: authUserId,
+        member_role: memberRole,
+      },
+      { onConflict: 'user_id' },
+    );
   }
 
   // Mark registration active

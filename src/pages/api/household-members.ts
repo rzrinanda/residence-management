@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
-import { isSameOriginPost, sanitizeNik } from '../../lib/domain';
+import { isSameOriginPost, isValidNik, sanitizeNik } from '../../lib/domain';
 import { recordResidentChangeLog } from '../../lib/history';
-import { createSupabaseServerClient } from '../../lib/supabase';
+import { createSupabaseAdminClient, createSupabaseServerClient } from '../../lib/supabase';
 
 const VALID_RELATIONS = new Set(['pasangan', 'anak', 'orang_tua', 'kerabat', 'art', 'lainnya']);
 
@@ -73,6 +73,120 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
   const memberId = String(form.get('member_id') ?? '');
   if (!memberId) {
     return redirectProfil({ error: 'ID penghuni tidak valid.' });
+  }
+
+  if (action === 'update_nik') {
+    const nik = sanitizeNik(String(form.get('nik') ?? ''));
+    if (nik && !isValidNik(nik)) {
+      return redirectProfil({ error: 'Nomor KTP penghuni harus 16 angka jika diisi.' });
+    }
+
+    const { error } = await supabase
+      .from('household_members')
+      .update({ nik })
+      .eq('id', memberId)
+      .eq('house_id', house.id);
+
+    if (error) {
+      return redirectProfil({ error: 'Gagal menyimpan Nomor KTP penghuni.' });
+    }
+
+    await recordResidentChangeLog(supabase, {
+      houseId: house.id,
+      actorId: profile.id,
+      category: 'penghuni',
+      action: 'update_member_nik',
+      summary: `Memperbarui Nomor KTP penghuni tambahan di unit ${house.display_label}.`,
+    });
+
+    return redirectProfil({ notice: 'Nomor KTP penghuni berhasil diperbarui.' });
+  }
+
+  if (action === 'promote_to_user') {
+    const admin = createSupabaseAdminClient();
+    if (!admin) {
+      return redirectProfil({ error: 'Konfigurasi server belum lengkap.' });
+    }
+
+    const { data: member } = await supabase
+      .from('household_members')
+      .select('id, full_name, nik, is_active')
+      .eq('id', memberId)
+      .eq('house_id', house.id)
+      .maybeSingle();
+
+    if (!member) {
+      return redirectProfil({ error: 'Data penghuni tidak ditemukan.' });
+    }
+    if (!member.nik || !isValidNik(member.nik)) {
+      return redirectProfil({
+        error: `Isi Nomor KTP 16 angka untuk ${member.full_name} terlebih dahulu agar bisa dijadikan user tambahan.`,
+      });
+    }
+
+    // Check Admin-configured max_users_per_house limit
+    const [{ data: settings }, { count: currentHouseUsers }, { count: openMemberReqs }] = await Promise.all([
+      admin.from('app_settings').select('max_users_per_house').eq('id', 1).maybeSingle(),
+      admin.from('house_users').select('*', { count: 'exact', head: true }).eq('house_id', house.id),
+      admin
+        .from('registration_requests')
+        .select('*', { count: 'exact', head: true })
+        .eq('house_id', house.id)
+        .eq('member_role', 'member')
+        .in('status', ['pending_approval', 'approved_awaiting_password']),
+    ]);
+
+    const maxUsers = settings?.max_users_per_house ?? 2;
+    const usedSlots = Math.max(1, currentHouseUsers ?? 1) + (openMemberReqs ?? 0);
+    if (usedSlots >= maxUsers) {
+      return redirectProfil({
+        error: `Batas maksimal ${maxUsers} user per rumah sudah tercapai (pengaturan Admin).`,
+      });
+    }
+
+    // Ensure NIK is not already registered elsewhere
+    const [{ data: existingProfile }, { data: existingReq }] = await Promise.all([
+      admin.from('profiles').select('id').eq('nik', member.nik).maybeSingle(),
+      admin
+        .from('registration_requests')
+        .select('id, status')
+        .eq('nik', member.nik)
+        .in('status', ['pending_approval', 'approved_awaiting_password', 'active'])
+        .maybeSingle(),
+    ]);
+
+    if (existingProfile || existingReq) {
+      return redirectProfil({
+        error: `Nomor KTP milik ${member.full_name} sudah terdaftar sebagai akun atau sedang menunggu pembuatan password.`,
+      });
+    }
+
+    // Insert approved_awaiting_password so the new member can immediately go to /daftar and set their password
+    const { error: insErr } = await admin.from('registration_requests').insert({
+      nik: member.nik,
+      house_id: house.id,
+      applicant_name: member.full_name,
+      member_role: 'member',
+      status: 'approved_awaiting_password',
+      approved_at: new Date().toISOString(),
+    });
+
+    if (insErr) {
+      return redirectProfil({ error: `Gagal mengaktifkan akses user tambahan: ${insErr.message}` });
+    }
+
+    await recordResidentChangeLog(supabase, {
+      houseId: house.id,
+      actorId: profile.id,
+      category: 'penghuni',
+      action: 'promote_member_to_user',
+      summary: `Menambahkan ${member.full_name} sebagai user tambahan unit ${house.display_label}.`,
+      afterData: { member_name: member.full_name, member_role: 'member' },
+    });
+
+    return redirectProfil({
+      notice: `${member.full_name} berhasil ditambahkan sebagai user rumah ${house.display_label}. Minta yang bersangkutan membuka halaman Daftar Warga lalu memasukkan Nomor KTP dan Nomor Rumah untuk membuat password.`,
+    });
   }
 
   if (action === 'toggle') {

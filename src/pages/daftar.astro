@@ -14,23 +14,43 @@ const messageParam = Astro.url.searchParams.get('message') ?? '';
 const nikParam = Astro.url.searchParams.get('nik') ?? '';
 const houseParam = Astro.url.searchParams.get('house') ?? '';
 
-// Load master house labels for datalist suggestions (no PII exposed — unit labels only)
-let houseOptions: string[] = [];
+// Group master houses by block for a clean, structured 2-step Block + Number selector
+const housesByBlock: Record<string, Array<{ num: number; label: string }>> = {};
+const blockOrder: string[] = [];
+
 const admin = createSupabaseAdminClient();
 if (admin) {
   const { data } = await admin
     .from('houses')
-    .select('display_label')
+    .select('block, house_number, display_label')
     .order('block_prefix', { ascending: true })
     .order('block_num', { ascending: true })
     .order('house_number', { ascending: true })
-    .limit(300);
+    .limit(400);
+
   if (data) {
-    houseOptions = data.map((row) => row.display_label as string);
+    for (const row of data as Array<{ block: string; house_number: number; display_label: string }>) {
+      if (!housesByBlock[row.block]) {
+        housesByBlock[row.block] = [];
+        blockOrder.push(row.block);
+      }
+      housesByBlock[row.block].push({ num: row.house_number, label: row.display_label });
+    }
   }
 }
 
-// Verify server-side before rendering password step so tampering with URL query (?step=password) cannot expose password setup for unapproved or active NIKs
+const parsedInitial = houseParam ? parseHouseCode(houseParam) : null;
+const initialBlock =
+  parsedInitial && housesByBlock[parsedInitial.block]
+    ? parsedInitial.block
+    : blockOrder[0] ?? '';
+const initialNumbers = initialBlock ? housesByBlock[initialBlock] ?? [] : [];
+const initialLabel =
+  parsedInitial && housesByBlock[parsedInitial.block]?.some((n) => n.num === parsedInitial.houseNumber)
+    ? parsedInitial.displayLabel
+    : initialNumbers[0]?.label ?? houseParam;
+
+// Verify server-side before rendering password step so URL tampering never reveals password setup
 let showPasswordStep = false;
 let verifiedHouseLabel = houseParam;
 
@@ -70,7 +90,7 @@ if (stepParam === 'password' && nikParam && houseParam && admin) {
 
 <BaseLayout
   title="Daftar dan Aktivasi Warga"
-  description="Pendaftaran akun Kepala Keluarga Perumahan GVUB LCS menggunakan Nomor KTP dan Nomor Rumah."
+  description="Pendaftaran akun warga Perumahan GVUB LCS menggunakan Nomor KTP dan Nomor Rumah."
 >
   <main id="main-content" class="min-h-screen flex flex-col justify-center px-4 py-8 sm:px-6">
     <div class="w-full max-w-md mx-auto">
@@ -92,7 +112,6 @@ if (stepParam === 'password' && nikParam && houseParam && admin) {
           {showPasswordStep ? 'Buat Password Akun' : 'Daftar atau Aktivasi Warga'}
         </h1>
 
-        <!-- Clear 2-step indicator matching the real resident registration flow -->
         <nav aria-label="Tahap pendaftaran" class="mt-3">
           <ol class="flex items-center gap-2 text-xs font-bold">
             <li
@@ -123,7 +142,7 @@ if (stepParam === 'password' && nikParam && houseParam && admin) {
         {
           !session.adminClientReady && (
             <div role="alert" class="mt-4 p-3.5 rounded-control bg-amber-50 border border-amber-300 text-sm text-amber-950">
-              Kunci SUPABASE_SERVICE_ROLE_KEY belum diisi di .env server. Proses pendaftaran memerlukan kunci server tersebut.
+              Kunci SUPABASE_SERVICE_ROLE_KEY belum diisi di .env server.
             </div>
           )
         }
@@ -173,7 +192,7 @@ if (stepParam === 'password' && nikParam && houseParam && admin) {
           showPasswordStep ? (
             <form action="/api/auth/activate-password" method="POST" class="mt-5 space-y-5">
               <div role="status" class="p-3.5 rounded-control bg-brand-cream border border-brand-forest text-sm text-brand-pine">
-                Pendaftaran Anda untuk unit <strong>{verifiedHouseLabel}</strong> sudah disetujui Admin. Buat password untuk langsung masuk ke Beranda.
+                Akses Anda untuk unit <strong>{verifiedHouseLabel}</strong> sudah disetujui. Buat password untuk langsung masuk ke Beranda.
               </div>
 
               <input type="hidden" name="nik" value={nikParam} />
@@ -274,7 +293,7 @@ if (stepParam === 'password' && nikParam && houseParam && admin) {
           ) : (
             <form action="/api/auth/register-check" method="POST" class="mt-5 space-y-5">
               <p class="text-sm text-brand-muted">
-                Masukkan Nomor KTP dan Nomor Rumah untuk mendaftar pertama kali atau mengecek apakah Admin sudah menyetujui akun Anda.
+                Masukkan Nomor KTP dan pilih unit rumah Anda untuk mendaftar atau mengaktifkan password akun.
               </p>
 
               <div>
@@ -282,7 +301,7 @@ if (stepParam === 'password' && nikParam && houseParam && admin) {
                   Nomor KTP (16 angka) <span aria-hidden="true" class="text-brand-terracotta">*</span>
                 </label>
                 <p id="reg-nik-hint" class="text-xs text-brand-muted mb-1.5">
-                  Satu rumah hanya dapat didaftarkan oleh satu Kepala Keluarga.
+                  Masukkan 16 angka NIK sesuai KTP tanpa spasi.
                 </p>
                 <input
                   id="reg-nik"
@@ -308,40 +327,79 @@ if (stepParam === 'password' && nikParam && houseParam && admin) {
                 </p>
               </div>
 
-              <div>
-                <label for="reg-house" class="block text-sm font-bold text-brand-pine mb-1">
-                  Nomor Rumah <span aria-hidden="true" class="text-brand-terracotta">*</span>
-                </label>
-                <p id="reg-house-hint" class="text-xs text-brand-muted mb-1.5">
-                  Format blok dan nomor, contoh: D1 No 2, D2 No 6, B No 11, atau F4 No 3.
-                </p>
-                <input
-                  id="reg-house"
-                  name="house_code"
-                  type="text"
-                  list={houseOptions.length > 0 ? 'gvub-house-list' : undefined}
-                  autocomplete="off"
-                  autocorrect="off"
-                  spellcheck="false"
-                  enterkeyhint="done"
-                  required
-                  value={houseParam}
-                  aria-describedby="reg-house-hint"
-                  data-error="reg-house-error"
-                  placeholder="Contoh: D1 No 2"
-                  class="w-full"
-                />
-                {houseOptions.length > 0 && (
-                  <datalist id="gvub-house-list">
-                    {houseOptions.map((label) => (
-                      <option value={label} />
-                    ))}
-                  </datalist>
-                )}
-                <p id="reg-house-error" class="field-error">
-                  Nomor rumah wajib diisi, contoh: D1 No 2.
-                </p>
-              </div>
+              {blockOrder.length > 0 ? (
+                <fieldset class="p-4 rounded-control bg-brand-cream/70 border border-brand-stone/70 space-y-3">
+                  <legend class="text-sm font-bold text-brand-pine px-1">
+                    Pilih Unit Rumah <span aria-hidden="true" class="text-brand-terracotta">*</span>
+                  </legend>
+
+                  <div class="grid grid-cols-2 gap-3">
+                    <div>
+                      <label for="reg-block" class="block text-xs font-bold text-brand-muted mb-1">
+                        Blok
+                      </label>
+                      <select
+                        id="reg-block"
+                        class="w-full font-bold text-brand-pine bg-white"
+                      >
+                        {blockOrder.map((blk) => (
+                          <option value={blk} selected={blk === initialBlock}>
+                            {blk}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label for="reg-number" class="block text-xs font-bold text-brand-muted mb-1">
+                        Nomor Rumah
+                      </label>
+                      <select
+                        id="reg-number"
+                        class="w-full font-bold text-brand-pine bg-white"
+                      >
+                        {initialNumbers.map((item) => (
+                          <option value={item.label} selected={item.label === initialLabel}>
+                            No {item.num}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <input type="hidden" id="reg-house-hidden" name="house_code" value={initialLabel} />
+
+                  <div class="flex items-center justify-between gap-2 pt-1 text-xs">
+                    <span class="text-brand-muted">Unit terpilih:</span>
+                    <span
+                      id="reg-house-preview"
+                      class="inline-flex items-center px-2.5 py-1 rounded-control bg-brand-pine text-white font-extrabold"
+                    >
+                      {initialLabel}
+                    </span>
+                  </div>
+                </fieldset>
+              ) : (
+                <div>
+                  <label for="reg-house" class="block text-sm font-bold text-brand-pine mb-1">
+                    Nomor Rumah <span aria-hidden="true" class="text-brand-terracotta">*</span>
+                  </label>
+                  <p id="reg-house-hint" class="text-xs text-brand-muted mb-1.5">
+                    Contoh: D1 No 2, D2 No 6, B No 11, atau F4 No 3.
+                  </p>
+                  <input
+                    id="reg-house"
+                    name="house_code"
+                    type="text"
+                    autocomplete="off"
+                    required
+                    value={houseParam}
+                    aria-describedby="reg-house-hint"
+                    placeholder="Contoh: D1 No 2"
+                    class="w-full"
+                  />
+                </div>
+              )}
 
               <button
                 type="submit"
@@ -365,4 +423,39 @@ if (stepParam === 'password' && nikParam && houseParam && admin) {
       </section>
     </div>
   </main>
+
+  {
+    !showPasswordStep && blockOrder.length > 0 && (
+      <script is:inline define:vars={{ housesByBlock }}>
+        (function () {
+          var blockEl = document.getElementById('reg-block');
+          var numEl = document.getElementById('reg-number');
+          var hiddenEl = document.getElementById('reg-house-hidden');
+          var previewEl = document.getElementById('reg-house-preview');
+          if (!blockEl || !numEl || !hiddenEl) return;
+
+          function syncSelected() {
+            var val = numEl.value || '';
+            hiddenEl.value = val;
+            if (previewEl) previewEl.textContent = val;
+          }
+
+          blockEl.addEventListener('change', function () {
+            var list = housesByBlock[blockEl.value] || [];
+            numEl.innerHTML = '';
+            for (var i = 0; i < list.length; i++) {
+              var opt = document.createElement('option');
+              opt.value = list[i].label;
+              opt.textContent = 'No ' + list[i].num;
+              numEl.appendChild(opt);
+            }
+            syncSelected();
+          });
+
+          numEl.addEventListener('change', syncSelected);
+          syncSelected();
+        })();
+      </script>
+    )
+  }
 </BaseLayout>

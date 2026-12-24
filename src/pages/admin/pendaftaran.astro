@@ -41,9 +41,10 @@ let pendingRegs: RegRequestRow[] = [];
 let awaitingPasswordRegs: RegRequestRow[] = [];
 let activeRegs: RegRequestRow[] = [];
 let pendingHouseReqs: HouseStatusReqRow[] = [];
+let maxUsersPerHouse = 2;
 
 if (supabase) {
-  const [regsRes, houseReqsRes] = await Promise.all([
+  const [regsRes, houseReqsRes, settingsRes] = await Promise.all([
     supabase
       .from('registration_requests')
       .select(
@@ -60,7 +61,12 @@ if (supabase) {
       .eq('status', 'pending')
       .order('created_at', { ascending: false })
       .limit(50),
+    supabase.from('app_settings').select('max_users_per_house').eq('id', 1).maybeSingle(),
   ]);
+
+  if (settingsRes.data?.max_users_per_house) {
+    maxUsersPerHouse = settingsRes.data.max_users_per_house;
+  }
 
   if (regsRes.data) {
     const all = regsRes.data as unknown as RegRequestRow[];
@@ -116,6 +122,37 @@ const dateFmt = new Intl.DateTimeFormat('id-ID', {
         </div>
       )
     }
+
+    <!-- Admin Configurable Max Users Per House -->
+    <section class="bg-white border border-brand-stone/70 rounded-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4" aria-labelledby="max-users-heading">
+      <div>
+        <h2 id="max-users-heading" class="text-base font-bold text-brand-pine">
+          Konfigurasi Batas Maksimal User per Rumah
+        </h2>
+        <p class="text-xs text-brand-muted mt-0.5">
+          Mengatur berapa maksimal akun warga (Kepala Keluarga plus user tambahan dari daftar penghuni) dalam satu unit rumah.
+        </p>
+      </div>
+      <form action="/api/admin/settings" method="POST" class="flex items-center gap-2 shrink-0">
+        <input type="hidden" name="setting_type" value="max_users_per_house" />
+        <label for="max-users-input" class="visually-hidden">Maksimal user per rumah</label>
+        <input
+          id="max-users-input"
+          name="max_users_per_house"
+          type="number"
+          min="1"
+          max="10"
+          value={maxUsersPerHouse}
+          class="w-20 text-center font-bold"
+        />
+        <button
+          type="submit"
+          class="min-h-[48px] px-4 py-2 rounded-control bg-brand-forest text-white text-sm font-bold hover:bg-brand-ink"
+        >
+          Simpan Batas
+        </button>
+      </form>
+    </section>
 
     <!-- Queue 1: Pending Resident NIK Registrations -->
     <section aria-labelledby="pending-reg-heading" class="space-y-3">

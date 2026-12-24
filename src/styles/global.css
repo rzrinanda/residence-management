@@ -65,6 +65,11 @@
     accent-color: #2e7635;
   }
 
+  select {
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
   input[type="text"]:hover,
   input[type="password"]:hover,
   input[type="search"]:hover,

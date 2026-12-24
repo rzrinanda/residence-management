@@ -19,9 +19,36 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
   }
 
   const form = await request.formData();
-  const mode = String(form.get('arrears_visibility_mode') ?? 'private_only') === 'all_residents'
-    ? 'all_residents'
-    : 'private_only';
+  const settingType = String(form.get('setting_type') ?? 'arrears_mode');
+
+  if (settingType === 'max_users_per_house') {
+    const rawMax = Number.parseInt(String(form.get('max_users_per_house') ?? '2'), 10);
+    const maxUsers = Number.isFinite(rawMax) ? Math.max(1, Math.min(10, rawMax)) : 2;
+
+    const { error } = await supabase
+      .from('app_settings')
+      .update({ max_users_per_house: maxUsers })
+      .eq('id', 1);
+
+    if (error) {
+      return new Response(null, {
+        status: 303,
+        headers: { Location: `/admin/pendaftaran?error=${encodeURIComponent(error.message)}` },
+      });
+    }
+
+    return new Response(null, {
+      status: 303,
+      headers: {
+        Location: `/admin/pendaftaran?notice=${encodeURIComponent(`Batas maksimal user per rumah diperbarui menjadi ${maxUsers} user.`)}`,
+      },
+    });
+  }
+
+  const mode =
+    String(form.get('arrears_visibility_mode') ?? 'private_only') === 'all_residents'
+      ? 'all_residents'
+      : 'private_only';
 
   const { error } = await supabase
     .from('app_settings')

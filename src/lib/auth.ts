@@ -28,6 +28,7 @@ export interface SessionContext {
   userId: string | null;
   profile: UserProfile | null;
   house: UserHouse | null;
+  houseRole: 'head' | 'member' | null;
   unreadChangeCount: number;
 }
 
@@ -43,6 +44,7 @@ export async function loadSessionContext(
       userId: null,
       profile: null,
       house: null,
+      houseRole: null,
       unreadChangeCount: 0,
     };
   }
@@ -55,6 +57,7 @@ export async function loadSessionContext(
       userId: null,
       profile: null,
       house: null,
+      houseRole: null,
       unreadChangeCount: 0,
     };
   }
@@ -67,6 +70,7 @@ export async function loadSessionContext(
       userId: null,
       profile: null,
       house: null,
+      houseRole: null,
       unreadChangeCount: 0,
     };
   }
@@ -85,11 +89,19 @@ export async function loadSessionContext(
       userId: null,
       profile: null,
       house: null,
+      houseRole: null,
       unreadChangeCount: 0,
     };
   }
 
-  const [{ data: house }, unreadRes] = await Promise.all([
+  const [{ data: membership }, { data: directHouse }, unreadRes] = await Promise.all([
+    supabase
+      .from('house_users')
+      .select(
+        'member_role, houses:house_id(id, block, house_number, display_label, status, occupancy_type, deactivated_reason)',
+      )
+      .eq('user_id', userId)
+      .maybeSingle(),
     supabase
       .from('houses')
       .select('id, block, house_number, display_label, status, occupancy_type, deactivated_reason')
@@ -103,12 +115,21 @@ export async function loadSessionContext(
       : Promise.resolve({ count: 0 }),
   ]);
 
+  const memberHouse = (membership?.houses as unknown as UserHouse | null) ?? null;
+  const resolvedHouse = memberHouse ?? ((directHouse as UserHouse | null) ?? null);
+  const resolvedRole: 'head' | 'member' | null = membership?.member_role
+    ? (membership.member_role as 'head' | 'member')
+    : directHouse
+      ? 'head'
+      : null;
+
   return {
     supabaseConfigured: true,
     adminClientReady: cfg.isAdminReady,
     userId,
     profile: profile as UserProfile,
-    house: (house as UserHouse | null) ?? null,
+    house: resolvedHouse,
+    houseRole: resolvedRole,
     unreadChangeCount: unreadRes.count ?? 0,
   };
 }
