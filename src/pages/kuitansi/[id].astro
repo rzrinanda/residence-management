@@ -1,0 +1,189 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { formatBillingPeriod, formatRupiah } from '../../lib/billing';
+import { createSupabaseServerClient } from '../../lib/supabase';
+
+const { session } = Astro.locals;
+if (!session.profile) {
+  return Astro.redirect('/login');
+}
+
+const paymentId = Astro.params.id ?? '';
+const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
+
+interface ReceiptData {
+  id: string;
+  receipt_number: string | null;
+  amount_paid: number;
+  transfer_date: string;
+  sender_name: string;
+  verified_at: string | null;
+  status: string;
+  houses: { display_label: string } | null;
+  billing_items: {
+    billing_year: number;
+    billing_month: number;
+    title: string;
+    air_amount: number;
+    sampah_amount: number;
+    keamanan_amount: number;
+    other_amount: number;
+    total_amount: number;
+  } | null;
+}
+
+let receipt: ReceiptData | null = null;
+if (supabase && paymentId) {
+  const { data } = await supabase
+    .from('payments')
+    .select(
+      'id, receipt_number, amount_paid, transfer_date, sender_name, verified_at, status, houses:house_id(display_label), billing_items:billing_item_id(billing_year, billing_month, title, air_amount, sampah_amount, keamanan_amount, other_amount, total_amount)',
+    )
+    .eq('id', paymentId)
+    .eq('status', 'confirmed')
+    .maybeSingle();
+
+  receipt = (data as unknown as ReceiptData | null) ?? null;
+}
+
+const dateFmt = new Intl.DateTimeFormat('id-ID', {
+  dateStyle: 'long',
+  timeStyle: 'short',
+});
+---
+
+<BaseLayout title={receipt?.receipt_number ? `E-Kuitansi ${receipt.receipt_number}` : 'E-Kuitansi'}>
+  <main id="main-content" class="min-h-screen px-4 py-8 sm:px-6">
+    <div class="max-w-xl mx-auto space-y-4">
+      <div class="flex items-center justify-between gap-2 print:hidden">
+        <a
+          href={session.profile.role === 'admin' ? '/admin/tagihan' : '/pembayaran'}
+          class="inline-flex items-center min-h-[44px] px-3.5 py-2 rounded-control border border-brand-stone bg-white text-sm font-bold text-brand-pine"
+        >
+          Kembali
+        </a>
+        {
+          receipt && (
+            <button
+              type="button"
+              id="print-receipt-btn"
+              class="min-h-[44px] px-4 py-2 rounded-control bg-brand-forest text-white text-sm font-bold hover:bg-brand-ink"
+            >
+              Cetak / Simpan PDF
+            </button>
+          )
+        }
+      </div>
+
+      {
+        !receipt ? (
+          <section class="bg-white border border-brand-stone/70 rounded-card p-6 text-center">
+            <h1 class="text-xl font-extrabold text-brand-pine">E-Kuitansi Tidak Ditemukan</h1>
+            <p class="mt-2 text-sm text-brand-muted">
+              Kuitansi hanya tersedia setelah pembayaran dikonfirmasi oleh Admin, atau Anda tidak memiliki akses ke unit ini.
+            </p>
+          </section>
+        ) : (
+          <article class="bg-white border-2 border-brand-forest rounded-card p-6 sm:p-8 space-y-6">
+            <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-5 border-b border-brand-stone/60">
+              <img
+                src="/images/gvub-lcs-logo.svg"
+                alt="Perumahan GVUB LCS"
+                width="176"
+                height="88"
+                class="w-40 h-auto"
+              />
+              <div class="sm:text-right">
+                <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
+                  Bukti Pembayaran Sah
+                </p>
+                <h1 class="text-xl font-extrabold text-brand-pine">E-KUITANSI IURAN</h1>
+                <p class="text-sm font-bold text-brand-forest mt-0.5">
+                  {receipt.receipt_number}
+                </p>
+              </div>
+            </header>
+
+            <dl class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+              <div>
+                <dt class="text-xs text-brand-muted">Unit Rumah</dt>
+                <dd class="font-extrabold text-brand-pine text-base">{receipt.houses?.display_label ?? '-'}</dd>
+              </div>
+              <div>
+                <dt class="text-xs text-brand-muted">Periode Iuran</dt>
+                <dd class="font-bold text-brand-pine">
+                  {receipt.billing_items
+                    ? formatBillingPeriod(receipt.billing_items.billing_year, receipt.billing_items.billing_month)
+                    : '-'}
+                </dd>
+              </div>
+              <div>
+                <dt class="text-xs text-brand-muted">Pengirim</dt>
+                <dd class="font-bold text-brand-pine">{receipt.sender_name || '-'}</dd>
+              </div>
+              <div>
+                <dt class="text-xs text-brand-muted">Dikonfirmasi Admin</dt>
+                <dd class="font-bold text-brand-pine">
+                  {receipt.verified_at ? dateFmt.format(new Date(receipt.verified_at)) : receipt.transfer_date}
+                </dd>
+              </div>
+            </dl>
+
+            <div class="border border-brand-stone/60 rounded-control overflow-hidden">
+              <table class="w-full text-sm">
+                <thead class="bg-brand-cream text-brand-pine">
+                  <tr>
+                    <th class="text-left px-4 py-2.5 font-bold">Komponen Iuran</th>
+                    <th class="text-right px-4 py-2.5 font-bold">Nominal</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-brand-stone/40">
+                  <tr>
+                    <td class="px-4 py-2.5">Iuran Air</td>
+                    <td class="px-4 py-2.5 text-right font-semibold">{formatRupiah(receipt.billing_items?.air_amount ?? 0)}</td>
+                  </tr>
+                  <tr>
+                    <td class="px-4 py-2.5">Iuran Sampah</td>
+                    <td class="px-4 py-2.5 text-right font-semibold">{formatRupiah(receipt.billing_items?.sampah_amount ?? 0)}</td>
+                  </tr>
+                  <tr>
+                    <td class="px-4 py-2.5">Iuran Keamanan</td>
+                    <td class="px-4 py-2.5 text-right font-semibold">{formatRupiah(receipt.billing_items?.keamanan_amount ?? 0)}</td>
+                  </tr>
+                  {(receipt.billing_items?.other_amount ?? 0) > 0 && (
+                    <tr>
+                      <td class="px-4 py-2.5">Iuran Tambahan</td>
+                      <td class="px-4 py-2.5 text-right font-semibold">{formatRupiah(receipt.billing_items?.other_amount ?? 0)}</td>
+                    </tr>
+                  )}
+                </tbody>
+                <tfoot class="bg-brand-cream font-extrabold text-brand-pine">
+                  <tr>
+                    <td class="px-4 py-3">TOTAL LUNAS</td>
+                    <td class="px-4 py-3 text-right text-base text-brand-forest">{formatRupiah(receipt.amount_paid)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+
+            <footer class="flex items-center justify-between gap-2 pt-3 border-t border-brand-stone/50 text-xs text-brand-muted">
+              <span>Diterbitkan otomatis oleh sistem Perumahan GVUB LCS.</span>
+              <span class="font-extrabold text-brand-forest uppercase">STATUS: LUNAS</span>
+            </footer>
+          </article>
+        )
+      }
+    </div>
+  </main>
+
+  <script is:inline>
+    (function () {
+      var btn = document.getElementById('print-receipt-btn');
+      if (btn) {
+        btn.addEventListener('click', function () {
+          window.print();
+        });
+      }
+    })();
+  </script>
+</BaseLayout>

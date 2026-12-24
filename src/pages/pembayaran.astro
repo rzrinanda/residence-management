@@ -1,0 +1,388 @@
+---
+import AppShell from '../layouts/AppShell.astro';
+import { formatBillingPeriod, formatRupiah } from '../lib/billing';
+import { createSupabaseServerClient } from '../lib/supabase';
+
+const { session } = Astro.locals;
+if (!session.profile) {
+  return Astro.redirect('/login');
+}
+
+const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
+const notice = Astro.url.searchParams.get('notice') ?? '';
+const errorMsg = Astro.url.searchParams.get('error') ?? '';
+
+interface BankAccount {
+  id: string;
+  bank_name: string;
+  account_number: string;
+  account_holder: string;
+}
+
+interface ResidentBill {
+  id: string;
+  billing_year: number;
+  billing_month: number;
+  title: string;
+  air_amount: number;
+  sampah_amount: number;
+  keamanan_amount: number;
+  other_amount: number;
+  total_amount: number;
+  status: 'unpaid' | 'pending_verification' | 'paid' | 'rejected';
+  due_date: string | null;
+  payments: Array<{
+    id: string;
+    status: string;
+    receipt_number: string | null;
+    rejection_reason: string;
+    transfer_date: string;
+  }>;
+}
+
+let banks: BankAccount[] = [];
+let bills: ResidentBill[] = [];
+
+if (supabase) {
+  const [banksRes, billsRes] = await Promise.all([
+    supabase
+      .from('bank_accounts')
+      .select('id, bank_name, account_number, account_holder')
+      .eq('is_active', true)
+      .order('sort_order', { ascending: true }),
+    session.house
+      ? supabase
+          .from('billing_items')
+          .select(
+            'id, billing_year, billing_month, title, air_amount, sampah_amount, keamanan_amount, other_amount, total_amount, status, due_date, payments(id, status, receipt_number, rejection_reason, transfer_date)',
+          )
+          .eq('house_id', session.house.id)
+          .order('billing_year', { ascending: false })
+          .order('billing_month', { ascending: false })
+          .limit(36)
+      : Promise.resolve({ data: [] }),
+  ]);
+
+  if (banksRes.data) banks = banksRes.data as BankAccount[];
+  if (billsRes.data) bills = billsRes.data as unknown as ResidentBill[];
+}
+
+const payableBills = bills.filter((b) => b.status === 'unpaid' || b.status === 'rejected');
+const todayIso = new Date().toISOString().slice(0, 10);
+---
+
+<AppShell
+  title="Pembayaran Iuran"
+  currentPath="/pembayaran"
+  profile={session.profile}
+  house={session.house}
+>
+  <div class="space-y-6">
+    <header>
+      <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
+        Iuran Warga GVUB LCS
+      </p>
+      <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
+        Tagihan dan Pembayaran {session.house ? `Unit ${session.house.display_label}` : ''}
+      </h1>
+      <p class="text-sm text-brand-muted mt-1">
+        Lihat rincian iuran Air, Sampah, dan Keamanan, salin nomor rekening pengurus, lalu unggah bukti transfer Anda.
+      </p>
+    </header>
+
+    {
+      notice && (
+        <div role="status" class="p-4 rounded-card bg-white border border-brand-forest text-sm text-brand-pine font-medium">
+          {notice}
+        </div>
+      )
+    }
+
+    {
+      errorMsg && (
+        <div role="alert" class="p-4 rounded-card bg-red-50 border border-brand-alert text-sm text-brand-alert font-medium">
+          {errorMsg}
+        </div>
+      )
+    }
+
+    <!-- Active Bank Accounts with 1-Click Copy -->
+    <section class="bg-white border border-brand-stone/70 rounded-card p-5 space-y-3" aria-labelledby="rek-heading">
+      <h2 id="rek-heading" class="text-base font-bold text-brand-pine">
+        Rekening Tujuan Pembayaran Komplek
+      </h2>
+      {
+        banks.length === 0 ? (
+          <p class="text-sm text-brand-muted">
+            Nomor rekening pembayaran belum dimasukkan oleh Admin pengurus.
+          </p>
+        ) : (
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {banks.map((bank) => (
+              <div class="p-3.5 rounded-control bg-brand-cream border border-brand-stone/60 flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                  <p class="text-xs font-bold uppercase text-brand-terracotta">{bank.bank_name}</p>
+                  <p class="text-base font-extrabold text-brand-pine">{bank.account_number}</p>
+                  <p class="text-xs text-brand-muted">a.n. {bank.account_holder}</p>
+                </div>
+                <button
+                  type="button"
+                  data-copy-text={bank.account_number}
+                  class="min-h-[44px] px-3.5 py-2 rounded-control border border-brand-forest bg-white text-brand-ink text-xs font-bold hover:bg-brand-forest hover:text-white shrink-0"
+                >
+                  Salin
+                </button>
+              </div>
+            ))}
+          </div>
+        )
+      }
+      <p id="copy-status" role="status" aria-live="polite" class="text-xs font-bold text-brand-forest"></p>
+    </section>
+
+    <!-- Upload Proof Form (only when there are payable bills) -->
+    {
+      payableBills.length > 0 && (
+        <section class="bg-white border-2 border-brand-forest rounded-card p-5" aria-labelledby="upload-pay-heading">
+          <h2 id="upload-pay-heading" class="text-lg font-bold text-brand-pine">
+            Unggah Bukti Pembayaran
+          </h2>
+          <p class="text-xs text-brand-muted mt-1">
+            Setiap pembayaran akan diverifikasi oleh Admin sebelum E-Kuitansi diterbitkan otomatis.
+          </p>
+
+          <form
+            action="/api/payments/submit"
+            method="POST"
+            enctype="multipart/form-data"
+            data-compress-upload="true"
+            class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4"
+          >
+            <div>
+              <label for="pay-bill" class="block text-sm font-bold text-brand-pine mb-1">
+                Pilih Tagihan <span aria-hidden="true" class="text-brand-terracotta">*</span>
+              </label>
+              <select id="pay-bill" name="billing_item_id" required class="w-full">
+                {payableBills.map((b) => (
+                  <option value={b.id}>
+                    {b.title || formatBillingPeriod(b.billing_year, b.billing_month)} ({formatRupiah(b.total_amount)})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {banks.length > 0 && (
+              <div>
+                <label for="pay-bank" class="block text-sm font-bold text-brand-pine mb-1">
+                  Rekening Tujuan
+                </label>
+                <select id="pay-bank" name="bank_account_id" class="w-full">
+                  {banks.map((bank) => (
+                    <option value={bank.id}>
+                      {bank.bank_name} - {bank.account_number}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div>
+              <label for="pay-sender" class="block text-sm font-bold text-brand-pine mb-1">
+                Nama Pengirim di Rekening
+              </label>
+              <input
+                id="pay-sender"
+                name="sender_name"
+                type="text"
+                maxlength="120"
+                value={session.profile.full_name}
+                class="w-full"
+              />
+            </div>
+
+            <div>
+              <label for="pay-date" class="block text-sm font-bold text-brand-pine mb-1">
+                Tanggal Transfer
+              </label>
+              <input id="pay-date" name="transfer_date" type="text" value={todayIso} class="w-full" />
+            </div>
+
+            <div class="sm:col-span-2">
+              <label for="pay-proof" class="block text-sm font-bold text-brand-pine mb-1">
+                Foto Bukti Transfer (JPG/PNG/WebP, otomatis dikompres) <span aria-hidden="true" class="text-brand-terracotta">*</span>
+              </label>
+              <input
+                id="pay-proof"
+                name="proof_file"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                required
+                class="block w-full text-sm text-brand-pine file:mr-3 file:py-2 file:px-3 file:rounded-control file:border file:border-brand-forest file:bg-brand-cream file:text-brand-ink file:font-bold"
+              />
+            </div>
+
+            <div class="sm:col-span-2">
+              <button
+                type="submit"
+                data-loading-text="Mengirim bukti bayar..."
+                class="min-h-[48px] px-5 py-2.5 rounded-control bg-brand-forest text-white font-bold text-sm hover:bg-brand-ink"
+              >
+                Kirim Bukti Pembayaran
+              </button>
+            </div>
+          </form>
+        </section>
+      )
+    }
+
+    <!-- Resident Bills & History -->
+    <section aria-labelledby="history-heading" class="space-y-3">
+      <h2 id="history-heading" class="text-lg font-bold text-brand-pine">
+        Daftar Tagihan dan Riwayat Pembayaran ({bills.length})
+      </h2>
+
+      {
+        bills.length === 0 ? (
+          <div class="bg-white border border-brand-stone/70 rounded-card p-5 text-sm text-brand-muted">
+            Belum ada tagihan tercatat untuk unit rumah Anda.
+          </div>
+        ) : (
+          <div class="space-y-3">
+            {bills.map((b) => {
+              const confirmedPay = (b.payments ?? []).find((p) => p.status === 'confirmed');
+              const rejectedPay = (b.payments ?? []).find((p) => p.status === 'rejected');
+              return (
+                <article class="bg-white border border-brand-stone/70 rounded-card p-4 sm:p-5 space-y-3">
+                  <div class="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <h3 class="text-base font-extrabold text-brand-pine">
+                        {b.title || formatBillingPeriod(b.billing_year, b.billing_month)}
+                      </h3>
+                      <p class="text-xl font-extrabold text-brand-forest mt-0.5">
+                        {formatRupiah(b.total_amount)}
+                      </p>
+                    </div>
+                    <span
+                      class:list={[
+                        'inline-flex items-center px-3 py-1 rounded-control text-xs font-bold',
+                        b.status === 'paid'
+                          ? 'bg-brand-forest text-white'
+                          : b.status === 'pending_verification'
+                            ? 'bg-amber-100 text-amber-950 border border-amber-400'
+                            : 'bg-red-50 text-brand-alert border border-brand-alert',
+                      ]}
+                    >
+                      {b.status === 'paid'
+                        ? 'Lunas'
+                        : b.status === 'pending_verification'
+                          ? 'Menunggu Konfirmasi Admin'
+                          : b.status === 'rejected'
+                            ? 'Bukti Ditolak, Unggah Ulang'
+                            : 'Belum Dibayar'}
+                    </span>
+                  </div>
+
+                  <!-- 3 Video-Palette Billing Component Badges -->
+                  <div class="flex flex-wrap gap-2">
+                    <span class="inline-flex items-center px-2.5 py-1 rounded-control bg-pillar-air text-white text-xs font-bold">
+                      Air: {formatRupiah(b.air_amount)}
+                    </span>
+                    <span class="inline-flex items-center px-2.5 py-1 rounded-control bg-pillar-sampah text-white text-xs font-bold">
+                      Sampah: {formatRupiah(b.sampah_amount)}
+                    </span>
+                    <span class="inline-flex items-center px-2.5 py-1 rounded-control bg-pillar-keamanan text-white text-xs font-bold">
+                      Keamanan: {formatRupiah(b.keamanan_amount)}
+                    </span>
+                  </div>
+
+                  {b.status === 'rejected' && rejectedPay?.rejection_reason && (
+                    <p class="text-xs font-semibold text-brand-alert">
+                      Alasan penolakan Admin: {rejectedPay.rejection_reason}
+                    </p>
+                  )}
+
+                  {confirmedPay && (
+                    <div class="pt-1">
+                      <a
+                        href={`/kuitansi/${confirmedPay.id}`}
+                        class="inline-flex items-center min-h-[44px] px-4 py-2 rounded-control border border-brand-forest bg-brand-cream text-brand-ink text-xs font-bold hover:bg-brand-forest hover:text-white"
+                      >
+                        Lihat / Cetak E-Kuitansi ({confirmedPay.receipt_number})
+                      </a>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )
+      }
+    </section>
+  </div>
+
+  <!-- Copy account number + lightweight image compression (ES2015) -->
+  <script is:inline>
+    (function () {
+      var copyBtns = document.querySelectorAll('[data-copy-text]');
+      var statusEl = document.getElementById('copy-status');
+      for (var i = 0; i < copyBtns.length; i++) {
+        copyBtns[i].addEventListener('click', function () {
+          var val = this.getAttribute('data-copy-text') || '';
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(val).then(function () {
+              if (statusEl) statusEl.textContent = 'Nomor rekening ' + val + ' berhasil disalin.';
+            });
+          } else {
+            var ta = document.createElement('textarea');
+            ta.value = val;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            if (statusEl) statusEl.textContent = 'Nomor rekening ' + val + ' berhasil disalin.';
+          }
+        });
+      }
+
+      var forms = document.querySelectorAll('form[data-compress-upload="true"]');
+      if (!window.FileReader || !window.DataTransfer) return;
+      for (var j = 0; j < forms.length; j++) {
+        forms[j].addEventListener('change', function (e) {
+          var input = e.target;
+          if (!input || input.type !== 'file' || !input.files || !input.files[0]) return;
+          var file = input.files[0];
+          if (!file.type || file.type.indexOf('image/') !== 0) return;
+          var reader = new FileReader();
+          reader.onload = function (ev) {
+            var img = new Image();
+            img.onload = function () {
+              var maxW = 1200;
+              var scale = img.width > maxW ? maxW / img.width : 1;
+              var canvas = document.createElement('canvas');
+              canvas.width = Math.round(img.width * scale);
+              canvas.height = Math.round(img.height * scale);
+              var ctx = canvas.getContext('2d');
+              if (!ctx) return;
+              ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+              canvas.toBlob(
+                function (blob) {
+                  if (!blob || blob.size >= file.size) return;
+                  var compressed = new File([blob], file.name.replace(/\.[^.]+$/, '.jpg'), {
+                    type: 'image/jpeg',
+                  });
+                  var dt = new DataTransfer();
+                  dt.items.add(compressed);
+                  input.files = dt.files;
+                },
+                'image/jpeg',
+                0.78,
+              );
+            };
+            img.src = ev.target.result;
+          };
+          reader.readAsDataURL(file);
+        });
+      }
+    })();
+  </script>
+</AppShell>

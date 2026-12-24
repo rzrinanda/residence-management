@@ -1,0 +1,521 @@
+---
+import AppShell from '../../layouts/AppShell.astro';
+import {
+  INDONESIAN_MONTHS,
+  formatBillingPeriod,
+  formatRupiah,
+} from '../../lib/billing';
+import { createSupabaseServerClient } from '../../lib/supabase';
+
+const { session } = Astro.locals;
+if (!session.profile) {
+  return Astro.redirect('/admin/login');
+}
+if (session.profile.role !== 'admin') {
+  return Astro.redirect('/');
+}
+
+const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
+const now = new Date();
+const year = Number.parseInt(Astro.url.searchParams.get('year') ?? String(now.getFullYear()), 10) || now.getFullYear();
+const month = Number.parseInt(Astro.url.searchParams.get('month') ?? String(now.getMonth() + 1), 10) || now.getMonth() + 1;
+const statusFilter = Astro.url.searchParams.get('status') ?? 'all';
+const notice = Astro.url.searchParams.get('notice') ?? '';
+const errorMsg = Astro.url.searchParams.get('error') ?? '';
+
+interface BankRow {
+  id: string;
+  bank_name: string;
+  account_number: string;
+  account_holder: string;
+  is_active: boolean;
+}
+
+interface PendingPaymentRow {
+  id: string;
+  amount_paid: number;
+  transfer_date: string;
+  sender_name: string;
+  created_at: string;
+  houses: { display_label: string } | null;
+  billing_items: { title: string; air_amount: number; sampah_amount: number; keamanan_amount: number } | null;
+}
+
+interface BillingItemRow {
+  id: string;
+  title: string;
+  air_amount: number;
+  sampah_amount: number;
+  keamanan_amount: number;
+  other_amount: number;
+  total_amount: number;
+  status: 'unpaid' | 'pending_verification' | 'paid' | 'rejected';
+  houses: { display_label: string; status: string } | null;
+  payments: Array<{ id: string; status: string; receipt_number: string | null }>;
+}
+
+let rates = {
+  water_flat_rate: 0,
+  sampah_rate: 0,
+  keamanan_rate: 0,
+  water_billing_mode: 'flat',
+  water_rate_per_m3: 0,
+};
+let bankAccounts: BankRow[] = [];
+let pendingPayments: PendingPaymentRow[] = [];
+let bills: BillingItemRow[] = [];
+let activeHouseCount = 0;
+let inactiveHouseCount = 0;
+let pendingCount = 0;
+
+if (supabase) {
+  let billsQuery = supabase
+    .from('billing_items')
+    .select(
+      'id, title, air_amount, sampah_amount, keamanan_amount, other_amount, total_amount, status, houses:house_id(display_label, status), payments(id, status, receipt_number)',
+    )
+    .eq('billing_year', year)
+    .eq('billing_month', month)
+    .order('created_at', { ascending: true })
+    .limit(300);
+
+  if (statusFilter !== 'all') {
+    billsQuery = billsQuery.eq('status', statusFilter);
+  }
+
+  const [settingsRes, banksRes, pendingPayRes, billsRes, housesRes, regPendingRes, statusPendingRes] =
+    await Promise.all([
+      supabase
+        .from('app_settings')
+        .select('water_flat_rate, sampah_rate, keamanan_rate, water_billing_mode, water_rate_per_m3')
+        .eq('id', 1)
+        .maybeSingle(),
+      supabase
+        .from('bank_accounts')
+        .select('id, bank_name, account_number, account_holder, is_active')
+        .order('sort_order', { ascending: true }),
+      supabase
+        .from('payments')
+        .select(
+          'id, amount_paid, transfer_date, sender_name, created_at, houses:house_id(display_label), billing_items:billing_item_id(title, air_amount, sampah_amount, keamanan_amount)',
+        )
+        .eq('status', 'pending_verification')
+        .order('created_at', { ascending: true })
+        .limit(100),
+      billsQuery,
+      supabase.from('houses').select('status'),
+      supabase
+        .from('registration_requests')
+        .select('*', { count: 'exact', head: true })
+        .eq('status', 'pending_approval'),
+      supabase
+        .from('house_status_requests')
+        .select('*', { count: 'exact', head: true })
+        .eq('status', 'pending'),
+    ]);
+
+  if (settingsRes.data) rates = settingsRes.data as typeof rates;
+  if (banksRes.data) bankAccounts = banksRes.data as BankRow[];
+  if (pendingPayRes.data) pendingPayments = pendingPayRes.data as unknown as PendingPaymentRow[];
+  if (billsRes.data) bills = billsRes.data as unknown as BillingItemRow[];
+  if (housesRes.data) {
+    activeHouseCount = housesRes.data.filter((h) => h.status === 'active').length;
+    inactiveHouseCount = housesRes.data.filter((h) => h.status === 'inactive').length;
+  }
+  pendingCount = (regPendingRes.count ?? 0) + (statusPendingRes.count ?? 0);
+}
+
+const periodLabel = formatBillingPeriod(year, month);
+---
+
+<AppShell
+  title="Tagihan dan Pembayaran"
+  currentPath="/admin/tagihan"
+  profile={session.profile}
+  house={session.house}
+  pendingCount={pendingCount}
+>
+  <div class="space-y-7">
+    <header>
+      <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
+        Panel Pengurus GVUB LCS
+      </p>
+      <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
+        Tagihan Bulanan dan Verifikasi Pembayaran
+      </h1>
+      <p class="text-sm text-brand-muted mt-1">
+        Atur rekening tujuan, buat tagihan massal 3 komponen untuk rumah aktif, dan konfirmasi bukti transfer warga.
+      </p>
+    </header>
+
+    {
+      notice && (
+        <div role="status" class="p-4 rounded-card bg-white border border-brand-forest text-sm text-brand-pine font-medium">
+          {notice}
+        </div>
+      )
+    }
+
+    {
+      errorMsg && (
+        <div role="alert" class="p-4 rounded-card bg-red-50 border border-brand-alert text-sm text-brand-alert font-medium">
+          {errorMsg}
+        </div>
+      )
+    }
+
+    <!-- 1. Pending Payment Verification Queue -->
+    <section aria-labelledby="verify-pay-heading" class="space-y-3">
+      <h2 id="verify-pay-heading" class="text-lg font-bold text-brand-pine">
+        1. Antrean Verifikasi Bukti Transfer ({pendingPayments.length})
+      </h2>
+
+      {
+        pendingPayments.length === 0 ? (
+          <div class="bg-white border border-brand-stone/70 rounded-card p-5 text-sm text-brand-muted">
+            Tidak ada bukti pembayaran warga yang menunggu konfirmasi saat ini.
+          </div>
+        ) : (
+          <div class="space-y-3">
+            {pendingPayments.map((pay) => (
+              <article class="bg-white border-2 border-brand-gold rounded-card p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                <div class="space-y-1">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-base font-extrabold text-brand-pine">
+                      {pay.houses?.display_label ?? 'Unit'}
+                    </span>
+                    <span class="text-sm font-bold text-brand-forest">
+                      {formatRupiah(pay.amount_paid)}
+                    </span>
+                  </div>
+                  <p class="text-sm text-brand-pine">{pay.billing_items?.title ?? 'Iuran Bulanan'}</p>
+                  <p class="text-xs text-brand-muted">
+                    Pengirim: {pay.sender_name || '-'} &middot; Tanggal transfer: {pay.transfer_date}
+                  </p>
+                  <div class="pt-1">
+                    <a
+                      href={`/api/payments/proof/${pay.id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="inline-flex items-center min-h-[40px] px-3 py-1 rounded-control border border-brand-forest bg-brand-cream text-brand-ink text-xs font-bold"
+                    >
+                      Lihat Bukti Transfer
+                    </a>
+                  </div>
+                </div>
+
+                <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  <form action="/api/admin/payments" method="POST">
+                    <input type="hidden" name="payment_id" value={pay.id} />
+                    <input type="hidden" name="decision" value="confirmed" />
+                    <button
+                      type="submit"
+                      data-loading-text="Mengonfirmasi..."
+                      class="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-control bg-brand-forest text-white text-sm font-bold hover:bg-brand-ink"
+                    >
+                      Konfirmasi &amp; Terbitkan Kuitansi
+                    </button>
+                  </form>
+
+                  <form action="/api/admin/payments" method="POST" class="flex gap-2">
+                    <input type="hidden" name="payment_id" value={pay.id} />
+                    <input type="hidden" name="decision" value="rejected" />
+                    <label for={`rej-pay-${pay.id}`} class="visually-hidden">Alasan penolakan</label>
+                    <input
+                      id={`rej-pay-${pay.id}`}
+                      name="rejection_reason"
+                      type="text"
+                      placeholder="Alasan tolak"
+                      class="w-full sm:w-40 text-sm"
+                    />
+                    <button
+                      type="submit"
+                      class="min-h-[44px] px-3.5 py-2 rounded-control border border-brand-alert bg-white text-brand-alert text-sm font-bold hover:bg-red-50"
+                    >
+                      Tolak
+                    </button>
+                  </form>
+                </div>
+              </article>
+            ))}
+          </div>
+        )
+      }
+    </section>
+
+    <!-- 2. Bulk Monthly Bill Generator & Default Rates + Bank Accounts -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <section class="lg:col-span-7 bg-white border border-brand-stone/70 rounded-card p-5 space-y-5" aria-labelledby="gen-bills-heading">
+        <div>
+          <h2 id="gen-bills-heading" class="text-lg font-bold text-brand-pine">
+            2. Buat Tagihan Bulanan Massal
+          </h2>
+          <p class="text-xs text-brand-muted mt-1">
+            Menagih otomatis {activeHouseCount} rumah berstatus Aktif dan melewati {inactiveHouseCount} rumah kosong berstatus Nonaktif.
+          </p>
+        </div>
+
+        <form action="/api/admin/billing" method="POST" class="space-y-4">
+          <input type="hidden" name="action" value="generate_monthly" />
+
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div>
+              <label for="gen-month" class="block text-xs font-bold text-brand-pine mb-1">Bulan</label>
+              <select id="gen-month" name="billing_month" class="w-full">
+                {INDONESIAN_MONTHS.map((mName, idx) => (
+                  <option value={idx + 1} selected={idx + 1 === month}>
+                    {mName}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label for="gen-year" class="block text-xs font-bold text-brand-pine mb-1">Tahun</label>
+              <input id="gen-year" name="billing_year" type="number" min="2020" max="2100" value={year} class="w-full" />
+            </div>
+            <div class="col-span-2 sm:col-span-1">
+              <label for="gen-due" class="block text-xs font-bold text-brand-pine mb-1">Jatuh Tempo</label>
+              <input
+                id="gen-due"
+                name="due_date"
+                type="text"
+                value={`${year}-${String(month).padStart(2, '0')}-20`}
+                placeholder="YYYY-MM-DD"
+                class="w-full"
+              />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label for="gen-air" class="block text-xs font-bold text-pillar-air mb-1">
+                Air (Rp)
+              </label>
+              <input id="gen-air" name="air_amount" type="number" min="0" value={rates.water_flat_rate} required class="w-full" />
+            </div>
+            <div>
+              <label for="gen-sampah" class="block text-xs font-bold text-pillar-sampah mb-1">
+                Sampah (Rp)
+              </label>
+              <input id="gen-sampah" name="sampah_amount" type="number" min="0" value={rates.sampah_rate} required class="w-full" />
+            </div>
+            <div>
+              <label for="gen-keamanan" class="block text-xs font-bold text-pillar-keamanan mb-1">
+                Keamanan (Rp)
+              </label>
+              <input id="gen-keamanan" name="keamanan_amount" type="number" min="0" value={rates.keamanan_rate} required class="w-full" />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            data-loading-text="Membuat tagihan..."
+            class="min-h-[48px] px-5 py-2.5 rounded-control bg-brand-forest text-white font-bold text-sm hover:bg-brand-ink"
+          >
+            Buat Tagihan untuk {activeHouseCount} Rumah Aktif
+          </button>
+        </form>
+
+        <!-- Save Default Rates Form -->
+        <form action="/api/admin/bank-accounts" method="POST" class="pt-4 border-t border-brand-stone/50 space-y-3">
+          <input type="hidden" name="action" value="update_rates" />
+          <h3 class="text-sm font-bold text-brand-pine">Simpan Tarif Default Bulanan</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label for="rate-air" class="block text-xs font-semibold text-brand-muted mb-1">Default Air (Rp)</label>
+              <input id="rate-air" name="water_flat_rate" type="number" min="0" value={rates.water_flat_rate} class="w-full" />
+            </div>
+            <div>
+              <label for="rate-sampah" class="block text-xs font-semibold text-brand-muted mb-1">Default Sampah (Rp)</label>
+              <input id="rate-sampah" name="sampah_rate" type="number" min="0" value={rates.sampah_rate} class="w-full" />
+            </div>
+            <div>
+              <label for="rate-keamanan" class="block text-xs font-semibold text-brand-muted mb-1">Default Keamanan (Rp)</label>
+              <input id="rate-keamanan" name="keamanan_rate" type="number" min="0" value={rates.keamanan_rate} class="w-full" />
+            </div>
+          </div>
+          <button
+            type="submit"
+            class="min-h-[44px] px-4 py-2 rounded-control border border-brand-forest bg-brand-cream text-brand-ink font-bold text-xs hover:bg-brand-forest hover:text-white"
+          >
+            Simpan Tarif Default
+          </button>
+        </form>
+      </section>
+
+      <!-- Bank Accounts Manager -->
+      <section class="lg:col-span-5 bg-white border border-brand-stone/70 rounded-card p-5 space-y-4" aria-labelledby="bank-heading">
+        <div>
+          <h2 id="bank-heading" class="text-lg font-bold text-brand-pine">
+            Rekening Tujuan Pembayaran
+          </h2>
+          <p class="text-xs text-brand-muted mt-1">
+            Ditampilkan kepada warga di halaman Pembayaran lengkap dengan tombol salin nomor rekening.
+          </p>
+        </div>
+
+        <form action="/api/admin/bank-accounts" method="POST" class="space-y-3">
+          <input type="hidden" name="action" value="add_bank" />
+          <div>
+            <label for="bank-name" class="block text-xs font-bold text-brand-pine mb-1">Nama Bank</label>
+            <input id="bank-name" name="bank_name" type="text" required placeholder="Contoh: BCA / Mandiri / BSI" class="w-full" />
+          </div>
+          <div>
+            <label for="bank-num" class="block text-xs font-bold text-brand-pine mb-1">Nomor Rekening</label>
+            <input id="bank-num" name="account_number" type="text" required placeholder="Contoh: 1234567890" class="w-full" />
+          </div>
+          <div>
+            <label for="bank-holder" class="block text-xs font-bold text-brand-pine mb-1">Atas Nama</label>
+            <input id="bank-holder" name="account_holder" type="text" required placeholder="Contoh: Paguyuban GVUB LCS" class="w-full" />
+          </div>
+          <button
+            type="submit"
+            class="min-h-[46px] px-4 py-2 rounded-control border border-brand-forest bg-brand-cream text-brand-ink font-bold text-sm hover:bg-brand-forest hover:text-white"
+          >
+            Tambah Rekening
+          </button>
+        </form>
+
+        <div class="pt-3 border-t border-brand-stone/50 space-y-2">
+          {
+            bankAccounts.length === 0 ? (
+              <p class="text-sm text-brand-muted">Belum ada rekening pembayaran yang ditambahkan.</p>
+            ) : (
+              bankAccounts.map((bank) => (
+                <div class="flex items-center justify-between gap-2 p-3 rounded-control bg-brand-cream/70 border border-brand-stone/50">
+                  <div class="min-w-0">
+                    <p class="text-sm font-bold text-brand-pine">{bank.bank_name} &middot; {bank.account_number}</p>
+                    <p class="text-xs text-brand-muted">a.n. {bank.account_holder}</p>
+                  </div>
+                  <form action="/api/admin/bank-accounts" method="POST">
+                    <input type="hidden" name="action" value="delete_bank" />
+                    <input type="hidden" name="bank_id" value={bank.id} />
+                    <button
+                      type="submit"
+                      class="min-h-[44px] px-3 py-1.5 rounded-control border border-brand-stone bg-white text-xs font-semibold text-brand-muted hover:border-brand-alert hover:text-brand-alert"
+                    >
+                      Hapus
+                    </button>
+                  </form>
+                </div>
+              ))
+            )
+          }
+        </div>
+      </section>
+    </div>
+
+    <!-- 3. Period Bills Table -->
+    <section aria-labelledby="period-bills-heading" class="space-y-3">
+      <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+        <h2 id="period-bills-heading" class="text-lg font-bold text-brand-pine">
+          3. Daftar Tagihan Periode {periodLabel} ({bills.length})
+        </h2>
+
+        <search>
+          <form action="/admin/tagihan" method="GET" class="flex flex-wrap items-center gap-2">
+            <label for="f-month" class="visually-hidden">Bulan</label>
+            <select id="f-month" name="month" class="text-sm">
+              {INDONESIAN_MONTHS.map((mName, idx) => (
+                <option value={idx + 1} selected={idx + 1 === month}>{mName}</option>
+              ))}
+            </select>
+            <label for="f-year" class="visually-hidden">Tahun</label>
+            <input id="f-year" name="year" type="number" value={year} class="w-24 text-sm" />
+            <label for="f-status" class="visually-hidden">Status</label>
+            <select id="f-status" name="status" class="text-sm">
+              <option value="all" selected={statusFilter === 'all'}>Semua</option>
+              <option value="unpaid" selected={statusFilter === 'unpaid'}>Belum Bayar</option>
+              <option value="pending_verification" selected={statusFilter === 'pending_verification'}>Menunggu</option>
+              <option value="paid" selected={statusFilter === 'paid'}>Lunas</option>
+              <option value="rejected" selected={statusFilter === 'rejected'}>Ditolak</option>
+            </select>
+            <button
+              type="submit"
+              class="min-h-[48px] px-4 py-2 rounded-control bg-brand-forest text-white text-sm font-bold"
+            >
+              Tampilkan
+            </button>
+          </form>
+        </search>
+      </div>
+
+      {
+        bills.length === 0 ? (
+          <div class="bg-white border border-brand-stone/70 rounded-card p-5 text-sm text-brand-muted">
+            Belum ada tagihan untuk periode {periodLabel}. Gunakan formulir Buat Tagihan Bulanan Massal di atas.
+          </div>
+        ) : (
+          <div tabindex="0" role="region" aria-labelledby="bills-table-caption" class="table-wrapper">
+            <table class="gvub-table">
+              <caption id="bills-table-caption" class="visually-hidden">
+                Daftar tagihan periode {periodLabel}
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Unit</th>
+                  <th scope="col">Rincian</th>
+                  <th scope="col">Total</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Kuitansi</th>
+                </tr>
+              </thead>
+              <tbody>
+                {bills.map((b) => {
+                  const confirmedPay = (b.payments ?? []).find((p) => p.status === 'confirmed');
+                  return (
+                    <tr>
+                      <th scope="row" class="font-bold text-brand-pine whitespace-nowrap">
+                        {b.houses?.display_label ?? '-'}
+                      </th>
+                      <td data-label="Rincian">
+                        <span class="text-xs text-brand-muted">
+                          Air {formatRupiah(b.air_amount)} &middot; Sampah {formatRupiah(b.sampah_amount)} &middot; Keamanan {formatRupiah(b.keamanan_amount)}
+                        </span>
+                      </td>
+                      <td data-label="Total" class="font-bold text-brand-pine whitespace-nowrap">
+                        {formatRupiah(b.total_amount)}
+                      </td>
+                      <td data-label="Status">
+                        <span
+                          class:list={[
+                            'inline-flex items-center px-2.5 py-0.5 rounded-control text-xs font-bold',
+                            b.status === 'paid'
+                              ? 'bg-brand-forest text-white'
+                              : b.status === 'pending_verification'
+                                ? 'bg-amber-100 text-amber-950 border border-amber-400'
+                                : 'bg-red-50 text-brand-alert border border-brand-alert',
+                          ]}
+                        >
+                          {b.status === 'paid'
+                            ? 'Lunas'
+                            : b.status === 'pending_verification'
+                              ? 'Menunggu'
+                              : b.status === 'rejected'
+                                ? 'Ditolak'
+                                : 'Belum Bayar'}
+                        </span>
+                      </td>
+                      <td data-label="Kuitansi">
+                        {confirmedPay ? (
+                          <a
+                            href={`/kuitansi/${confirmedPay.id}`}
+                            class="inline-flex items-center min-h-[38px] px-2.5 py-1 rounded-control border border-brand-forest bg-brand-cream text-brand-ink text-xs font-bold"
+                          >
+                            {confirmedPay.receipt_number ?? 'E-Kuitansi'}
+                          </a>
+                        ) : (
+                          <span class="text-xs text-brand-muted">-</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )
+      }
+    </section>
+  </div>
+</AppShell>

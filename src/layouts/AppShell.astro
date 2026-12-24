@@ -23,6 +23,7 @@ const isAdmin = profile.role === 'admin';
 const navItems: NavItem[] = isAdmin
   ? [
       { href: '/admin/rumah', label: 'Master Rumah', shortLabel: 'Rumah' },
+      { href: '/admin/tagihan', label: 'Tagihan & Bayar', shortLabel: 'Tagihan' },
       { href: '/admin/warga', label: 'Data Warga', shortLabel: 'Warga' },
       {
         href: '/admin/pendaftaran',
@@ -36,6 +37,7 @@ const navItems: NavItem[] = isAdmin
     ]
   : [
       { href: '/', label: 'Beranda', shortLabel: 'Beranda' },
+      { href: '/pembayaran', label: 'Pembayaran', shortLabel: 'Bayar' },
       { href: '/profil', label: 'Data Keluarga', shortLabel: 'Keluarga' },
       { href: '/pengurus', label: 'Kepengurusan', shortLabel: 'Pengurus' },
     ];
@@ -160,17 +162,17 @@ function isActive(href: string): boolean {
       class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-brand-stone/70 px-2 pt-1.5 pb-[calc(0.45rem+env(safe-area-inset-bottom,0px))]"
       aria-label="Navigasi bawah"
     >
-      <ul class="flex items-center justify-around gap-1">
+      <ul class="flex items-center justify-between gap-1 overflow-x-auto">
         {
           navItems.map((item) => {
             const active = isActive(item.href);
             return (
-              <li class="flex-1">
+              <li class="flex-1 min-w-[64px] shrink-0">
                 <a
                   href={item.href}
                   aria-current={active ? 'page' : undefined}
                   class:list={[
-                    'flex items-center justify-center gap-1.5 min-h-[44px] px-2 py-2 rounded-control text-xs font-bold text-center',
+                    'flex items-center justify-center gap-1 min-h-[44px] px-2 py-2 rounded-control text-xs font-bold text-center whitespace-nowrap',
                     active
                       ? 'bg-brand-cream text-brand-pine border-b-2 border-brand-forest'
                       : 'text-brand-muted',
