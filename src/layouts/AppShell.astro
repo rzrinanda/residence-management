@@ -22,15 +22,16 @@ const isAdmin = profile.role === 'admin';
 
 const navItems: NavItem[] = isAdmin
   ? [
-      { href: '/admin/rumah', label: 'Master Rumah', shortLabel: 'Rumah' },
+      { href: '/admin/keuangan', label: 'Keuangan', shortLabel: 'Kas' },
       { href: '/admin/tagihan', label: 'Tagihan & Bayar', shortLabel: 'Tagihan' },
-      { href: '/admin/warga', label: 'Data Warga', shortLabel: 'Warga' },
+      { href: '/admin/rumah', label: 'Master Rumah', shortLabel: 'Rumah' },
       {
         href: '/admin/pendaftaran',
         label: 'Persetujuan',
         shortLabel: 'Setuju',
         badgeCount: pendingCount,
       },
+      { href: '/admin/warga', label: 'Data Warga', shortLabel: 'Warga' },
       { href: '/admin/berita', label: 'Berita & Darurat', shortLabel: 'Berita' },
       { href: '/admin/pengurus', label: 'Kepengurusan', shortLabel: 'Pengurus' },
       { href: '/', label: 'Beranda', shortLabel: 'Home' },
@@ -38,6 +39,7 @@ const navItems: NavItem[] = isAdmin
   : [
       { href: '/', label: 'Beranda', shortLabel: 'Beranda' },
       { href: '/pembayaran', label: 'Pembayaran', shortLabel: 'Bayar' },
+      { href: '/kas', label: 'Kas Komplek', shortLabel: 'Kas' },
       { href: '/profil', label: 'Data Keluarga', shortLabel: 'Keluarga' },
       { href: '/pengurus', label: 'Kepengurusan', shortLabel: 'Pengurus' },
     ];

@@ -1,0 +1,527 @@
+---
+import AppShell from '../../layouts/AppShell.astro';
+import {
+  INDONESIAN_MONTHS,
+  buildWhatsAppReminderUrl,
+  formatBillingPeriod,
+  formatRupiah,
+} from '../../lib/billing';
+import {
+  EXPENSE_CATEGORIES,
+  computeCompliancePercent,
+  computeMonthlySeries,
+  computeSvgBarHeights,
+} from '../../lib/finance';
+import { createSupabaseServerClient } from '../../lib/supabase';
+
+const { session } = Astro.locals;
+if (!session.profile) {
+  return Astro.redirect('/admin/login');
+}
+if (session.profile.role !== 'admin') {
+  return Astro.redirect('/');
+}
+
+const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
+const now = new Date();
+const year = Number.parseInt(Astro.url.searchParams.get('year') ?? String(now.getFullYear()), 10) || now.getFullYear();
+const month = Number.parseInt(Astro.url.searchParams.get('month') ?? String(now.getMonth() + 1), 10) || now.getMonth() + 1;
+const notice = Astro.url.searchParams.get('notice') ?? '';
+const errorMsg = Astro.url.searchParams.get('error') ?? '';
+
+const periodLabel = formatBillingPeriod(year, month);
+const monthPrefix = `${year}-${String(month).padStart(2, '0')}`;
+
+interface ExpenseRow {
+  id: string;
+  expense_date: string;
+  category: string;
+  amount: number;
+  description: string;
+  receipt_image_url: string | null;
+}
+
+interface ArrearsBillRow {
+  id: string;
+  air_amount: number;
+  sampah_amount: number;
+  keamanan_amount: number;
+  total_amount: number;
+  status: string;
+  houses: {
+    display_label: string;
+    status: string;
+    profiles: { full_name: string; phone: string } | null;
+  } | null;
+}
+
+let arrearsMode: 'private_only' | 'all_residents' = 'private_only';
+let monthIncome = 0;
+let monthAir = 0;
+let monthSampah = 0;
+let monthKeamanan = 0;
+let monthExpense = 0;
+let runningBalance = 0;
+let paidCount = 0;
+let activeBilledCount = 0;
+let expenses: ExpenseRow[] = [];
+let arrearsList: ArrearsBillRow[] = [];
+let svgBars: ReturnType<typeof computeSvgBarHeights> = [];
+let pendingCount = 0;
+
+if (supabase) {
+  const [settingsRes, allPayRes, allExpRes, periodBillsRes, regPendingRes, statusPendingRes] =
+    await Promise.all([
+      supabase.from('app_settings').select('arrears_visibility_mode').eq('id', 1).maybeSingle(),
+      supabase
+        .from('payments')
+        .select(
+          'amount_paid, billing_items:billing_item_id(billing_year, billing_month, air_amount, sampah_amount, keamanan_amount)',
+        )
+        .eq('status', 'confirmed')
+        .limit(3000),
+      supabase
+        .from('expenses')
+        .select('id, expense_date, category, amount, description, receipt_image_url')
+        .order('expense_date', { ascending: false })
+        .limit(1000),
+      supabase
+        .from('billing_items')
+        .select(
+          'id, air_amount, sampah_amount, keamanan_amount, total_amount, status, houses:house_id(display_label, status, profiles:head_of_household_id(full_name, phone))',
+        )
+        .eq('billing_year', year)
+        .eq('billing_month', month)
+        .limit(300),
+      supabase
+        .from('registration_requests')
+        .select('*', { count: 'exact', head: true })
+        .eq('status', 'pending_approval'),
+      supabase
+        .from('house_status_requests')
+        .select('*', { count: 'exact', head: true })
+        .eq('status', 'pending'),
+    ]);
+
+  if (settingsRes.data?.arrears_visibility_mode === 'all_residents') {
+    arrearsMode = 'all_residents';
+  }
+
+  const confirmedPayments = ((allPayRes.data ?? []) as unknown as Array<{
+    amount_paid: number;
+    billing_items: {
+      billing_year: number;
+      billing_month: number;
+      air_amount: number;
+      sampah_amount: number;
+      keamanan_amount: number;
+    } | null;
+  }>).map((p) => ({
+    amount_paid: p.amount_paid,
+    billing_year: p.billing_items?.billing_year ?? year,
+    billing_month: p.billing_items?.billing_month ?? month,
+    air_amount: p.billing_items?.air_amount ?? 0,
+    sampah_amount: p.billing_items?.sampah_amount ?? 0,
+    keamanan_amount: p.billing_items?.keamanan_amount ?? 0,
+  }));
+
+  const allExpenses = (allExpRes.data ?? []) as ExpenseRow[];
+
+  const totalAllIncome = confirmedPayments.reduce((s, p) => s + p.amount_paid, 0);
+  const totalAllExpenses = allExpenses.reduce((s, e) => s + e.amount, 0);
+  runningBalance = totalAllIncome - totalAllExpenses;
+
+  for (const p of confirmedPayments) {
+    if (p.billing_year === year && p.billing_month === month) {
+      monthIncome += p.amount_paid;
+      monthAir += p.air_amount;
+      monthSampah += p.sampah_amount;
+      monthKeamanan += p.keamanan_amount;
+    }
+  }
+
+  expenses = allExpenses.filter((e) => e.expense_date.startsWith(monthPrefix));
+  monthExpense = expenses.reduce((s, e) => s + e.amount, 0);
+
+  const periodBills = (periodBillsRes.data ?? []) as unknown as ArrearsBillRow[];
+  const activePeriodBills = periodBills.filter((b) => b.houses?.status !== 'inactive');
+  activeBilledCount = activePeriodBills.length;
+  paidCount = activePeriodBills.filter((b) => b.status === 'paid').length;
+  arrearsList = activePeriodBills.filter((b) => b.status === 'unpaid' || b.status === 'rejected');
+
+  const series = computeMonthlySeries({
+    year,
+    month,
+    count: 6,
+    confirmedPayments,
+    expenses: allExpenses,
+  });
+  svgBars = computeSvgBarHeights(series, 110);
+  pendingCount = (regPendingRes.count ?? 0) + (statusPendingRes.count ?? 0);
+}
+
+const compliancePct = computeCompliancePercent(paidCount, activeBilledCount);
+const todayIso = new Date().toISOString().slice(0, 10);
+---
+
+<AppShell
+  title="Dashboard Keuangan"
+  currentPath="/admin/keuangan"
+  profile={session.profile}
+  house={session.house}
+  pendingCount={pendingCount}
+>
+  <div class="space-y-7">
+    <header class="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
+      <div>
+        <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
+          Dashboard Keuangan GVUB LCS
+        </p>
+        <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
+          Arus Kas Periode {periodLabel}
+        </h1>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <search>
+          <form action="/admin/keuangan" method="GET" class="flex flex-wrap items-center gap-2">
+            <label for="fin-month" class="visually-hidden">Bulan</label>
+            <select id="fin-month" name="month" class="text-sm">
+              {INDONESIAN_MONTHS.map((mName, idx) => (
+                <option value={idx + 1} selected={idx + 1 === month}>{mName}</option>
+              ))}
+            </select>
+            <label for="fin-year" class="visually-hidden">Tahun</label>
+            <input id="fin-year" name="year" type="number" value={year} class="w-24 text-sm" />
+            <button
+              type="submit"
+              class="min-h-[48px] px-4 py-2 rounded-control bg-brand-forest text-white text-sm font-bold"
+            >
+              Lihat
+            </button>
+          </form>
+        </search>
+
+        <a
+          href={`/api/admin/export-keuangan?year=${year}&month=${month}`}
+          class="inline-flex items-center justify-center min-h-[48px] px-4 py-2 rounded-control border border-brand-forest bg-white text-brand-ink text-sm font-bold hover:bg-brand-cream"
+        >
+          Unduh CSV
+        </a>
+      </div>
+    </header>
+
+    {
+      notice && (
+        <div role="status" class="p-4 rounded-card bg-white border border-brand-forest text-sm text-brand-pine font-medium">
+          {notice}
+        </div>
+      )
+    }
+
+    {
+      errorMsg && (
+        <div role="alert" class="p-4 rounded-card bg-red-50 border border-brand-alert text-sm text-brand-alert font-medium">
+          {errorMsg}
+        </div>
+      )
+    }
+
+    <!-- Real KPI Summary Row -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" aria-label="Ringkasan keuangan periode">
+      <article class="bg-white border border-brand-stone/70 rounded-card p-4">
+        <p class="text-xs font-bold text-brand-muted">Pemasukan {periodLabel}</p>
+        <p class="text-2xl font-extrabold text-brand-forest mt-1">{formatRupiah(monthIncome)}</p>
+        <p class="text-xs text-brand-muted mt-1.5">
+          Air {formatRupiah(monthAir)} &middot; Sampah {formatRupiah(monthSampah)} &middot; Keamanan {formatRupiah(monthKeamanan)}
+        </p>
+      </article>
+
+      <article class="bg-white border border-brand-stone/70 rounded-card p-4">
+        <p class="text-xs font-bold text-brand-muted">Pengeluaran {periodLabel}</p>
+        <p class="text-2xl font-extrabold text-brand-terracotta mt-1">{formatRupiah(monthExpense)}</p>
+        <p class="text-xs text-brand-muted mt-1.5">{expenses.length} transaksi tercatat</p>
+      </article>
+
+      <article class="bg-white border border-brand-stone/70 rounded-card p-4">
+        <p class="text-xs font-bold text-brand-muted">Saldo Kas Berjalan</p>
+        <p class="text-2xl font-extrabold text-brand-pine mt-1">{formatRupiah(runningBalance)}</p>
+        <p class="text-xs text-brand-muted mt-1.5">Akumulasi seluruh periode</p>
+      </article>
+
+      <article class="bg-white border border-brand-stone/70 rounded-card p-4">
+        <p class="text-xs font-bold text-brand-muted">Kepatuhan Bayar ({periodLabel})</p>
+        <p class="text-2xl font-extrabold text-brand-pine mt-1">{compliancePct}%</p>
+        <p class="text-xs text-brand-muted mt-1.5">
+          {paidCount} lunas dari {activeBilledCount} unit tertagih
+        </p>
+      </article>
+    </section>
+
+    <!-- Server-Rendered SVG Cashflow Chart + Arrears Privacy Toggle -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <section class="lg:col-span-8 bg-white border border-brand-stone/70 rounded-card p-5" aria-labelledby="chart-heading">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <h2 id="chart-heading" class="text-base font-bold text-brand-pine">
+            Perbandingan Pemasukan dan Pengeluaran 6 Bulan Terakhir
+          </h2>
+          <div class="flex items-center gap-3 text-xs font-bold">
+            <span class="inline-flex items-center gap-1.5 text-brand-forest">
+              <span class="w-3 h-3 rounded-sm bg-brand-forest inline-block" aria-hidden="true"></span>
+              Pemasukan
+            </span>
+            <span class="inline-flex items-center gap-1.5 text-brand-terracotta">
+              <span class="w-3 h-3 rounded-sm bg-brand-terracotta inline-block" aria-hidden="true"></span>
+              Pengeluaran
+            </span>
+          </div>
+        </div>
+
+        <svg
+          viewBox="0 0 600 175"
+          width="600"
+          height="175"
+          role="img"
+          aria-labelledby="svg-cashflow-title"
+          class="w-full h-auto"
+        >
+          <title id="svg-cashflow-title">Grafik pemasukan dan pengeluaran bulanan Perumahan GVUB LCS</title>
+          <line x1="20" y1="138" x2="580" y2="138" stroke="#C6C2B6" stroke-width="1.5" />
+          {svgBars.map((bar, idx) => {
+            const xBase = 36 + idx * 92;
+            const yInc = 138 - bar.incomeH;
+            const yExp = 138 - bar.expenseH;
+            return (
+              <g>
+                <rect x={xBase} y={yInc} width="24" height={bar.incomeH} rx="4" fill="#2E7635" />
+                <rect x={xBase + 28} y={yExp} width="24" height={bar.expenseH} rx="4" fill="#AF3C08" />
+                <text x={xBase + 26} y="158" text-anchor="middle" font-size="12" font-weight="700" fill="#14341B">
+                  {bar.label}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      </section>
+
+      <!-- Arrears Privacy Mode Toggle -->
+      <section class="lg:col-span-4 bg-white border border-brand-stone/70 rounded-card p-5 space-y-4" aria-labelledby="arrears-mode-heading">
+        <div>
+          <h2 id="arrears-mode-heading" class="text-base font-bold text-brand-pine">
+            Pengaturan Info Tunggakan di Home
+          </h2>
+          <p class="text-xs text-brand-muted mt-1">
+            Atur apakah informasi tunggakan di halaman Beranda hanya tampil ke rumah terkait atau ke seluruh warga.
+          </p>
+        </div>
+
+        <form action="/api/admin/settings" method="POST" class="space-y-3">
+          <fieldset class="space-y-2.5">
+            <legend class="visually-hidden">Mode tampilan tunggakan di halaman Beranda</legend>
+            <label class="flex items-start gap-2.5 p-3 rounded-control border border-brand-stone/60 bg-brand-cream/60">
+              <input
+                type="radio"
+                name="arrears_visibility_mode"
+                value="private_only"
+                checked={arrearsMode === 'private_only'}
+                class="mt-0.5 w-4 h-4"
+              />
+              <span class="text-sm">
+                <span class="block font-bold text-brand-pine">Hanya User Berkaitan</span>
+                <span class="block text-xs text-brand-muted">Warga hanya melihat status tunggakan unitnya sendiri.</span>
+              </span>
+            </label>
+
+            <label class="flex items-start gap-2.5 p-3 rounded-control border border-brand-stone/60 bg-brand-cream/60">
+              <input
+                type="radio"
+                name="arrears_visibility_mode"
+                value="all_residents"
+                checked={arrearsMode === 'all_residents'}
+                class="mt-0.5 w-4 h-4"
+              />
+              <span class="text-sm">
+                <span class="block font-bold text-brand-pine">Tampil ke Seluruh User</span>
+                <span class="block text-xs text-brand-muted">Daftar nomor rumah aktif yang menunggak tampil di Beranda warga.</span>
+              </span>
+            </label>
+          </fieldset>
+
+          <button
+            type="submit"
+            class="w-full min-h-[46px] px-4 py-2 rounded-control bg-brand-forest text-white text-sm font-bold hover:bg-brand-ink"
+          >
+            Simpan Pengaturan
+          </button>
+        </form>
+      </section>
+    </div>
+
+    <!-- Unpaid Houses + 1-Click WhatsApp Reminder -->
+    <section aria-labelledby="arrears-list-heading" class="space-y-3">
+      <h2 id="arrears-list-heading" class="text-lg font-bold text-brand-pine">
+        Daftar Rumah Belum Lunas Periode {periodLabel} ({arrearsList.length})
+      </h2>
+
+      {
+        arrearsList.length === 0 ? (
+          <div class="bg-white border border-brand-stone/70 rounded-card p-5 text-sm text-brand-muted">
+            Tidak ada rumah aktif yang menunggak pada periode {periodLabel}.
+          </div>
+        ) : (
+          <div tabindex="0" role="region" aria-labelledby="arrears-caption" class="table-wrapper">
+            <table class="gvub-table">
+              <caption id="arrears-caption" class="visually-hidden">
+                Daftar rumah menunggak periode {periodLabel} beserta tombol pengingat WhatsApp
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Unit</th>
+                  <th scope="col">Kepala Keluarga</th>
+                  <th scope="col">Total Tagihan</th>
+                  <th scope="col">Pengingat WhatsApp</th>
+                </tr>
+              </thead>
+              <tbody>
+                {arrearsList.map((item) => {
+                  const waUrl = buildWhatsAppReminderUrl({
+                    phone: item.houses?.profiles?.phone ?? '',
+                    houseLabel: item.houses?.display_label ?? '-',
+                    periodLabel,
+                    totalAmount: item.total_amount,
+                    airAmount: item.air_amount,
+                    sampahAmount: item.sampah_amount,
+                    keamananAmount: item.keamanan_amount,
+                  });
+                  return (
+                    <tr>
+                      <th scope="row" class="font-bold text-brand-pine whitespace-nowrap">
+                        {item.houses?.display_label ?? '-'}
+                      </th>
+                      <td data-label="Kepala Keluarga">
+                        {item.houses?.profiles?.full_name || 'Belum diisi'}
+                      </td>
+                      <td data-label="Tagihan" class="font-bold text-brand-alert">
+                        {formatRupiah(item.total_amount)}
+                      </td>
+                      <td class="cell-actions">
+                        {waUrl ? (
+                          <a
+                            href={waUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="inline-flex items-center min-h-[44px] px-3.5 py-1.5 rounded-control bg-brand-forest text-white text-xs font-bold hover:bg-brand-ink"
+                          >
+                            Kirim Pengingat WA
+                          </a>
+                        ) : (
+                          <span class="text-xs text-brand-muted">No HP belum diisi</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )
+      }
+    </section>
+
+    <!-- Monthly Expenses Form & List -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <section class="lg:col-span-5 bg-white border border-brand-stone/70 rounded-card p-5" aria-labelledby="add-exp-heading">
+        <h2 id="add-exp-heading" class="text-lg font-bold text-brand-pine">
+          Catat Pengeluaran Bulanan
+        </h2>
+        <form action="/api/admin/expenses" method="POST" enctype="multipart/form-data" class="mt-4 space-y-3.5">
+          <input type="hidden" name="action" value="add" />
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label for="exp-date" class="block text-xs font-bold text-brand-pine mb-1">Tanggal</label>
+              <input id="exp-date" name="expense_date" type="text" value={todayIso} required class="w-full" />
+            </div>
+            <div>
+              <label for="exp-cat" class="block text-xs font-bold text-brand-pine mb-1">Kategori</label>
+              <select id="exp-cat" name="category" class="w-full">
+                {Object.entries(EXPENSE_CATEGORIES).map(([key, label]) => (
+                  <option value={key}>{label}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div>
+            <label for="exp-amount" class="block text-xs font-bold text-brand-pine mb-1">Nominal (Rp)</label>
+            <input id="exp-amount" name="amount" type="number" min="1" required placeholder="Contoh: 450000" class="w-full" />
+          </div>
+          <div>
+            <label for="exp-desc" class="block text-xs font-bold text-brand-pine mb-1">Keterangan</label>
+            <input id="exp-desc" name="description" type="text" required minlength="3" maxlength="300" placeholder="Contoh: Honor satpam bulan ini" class="w-full" />
+          </div>
+          <div>
+            <label for="exp-nota" class="block text-xs font-bold text-brand-pine mb-1">Foto Nota (opsional, maks 2 MB)</label>
+            <input
+              id="exp-nota"
+              name="receipt_file"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              class="block w-full text-xs text-brand-pine file:mr-2.5 file:py-2 file:px-3 file:rounded-control file:border file:border-brand-forest file:bg-brand-cream file:text-brand-ink file:font-bold"
+            />
+          </div>
+          <button
+            type="submit"
+            data-loading-text="Menyimpan..."
+            class="min-h-[48px] px-5 py-2.5 rounded-control bg-brand-forest text-white font-bold text-sm hover:bg-brand-ink"
+          >
+            Simpan Pengeluaran
+          </button>
+        </form>
+      </section>
+
+      <section class="lg:col-span-7 bg-white border border-brand-stone/70 rounded-card p-5 space-y-3" aria-labelledby="exp-list-heading">
+        <h2 id="exp-list-heading" class="text-lg font-bold text-brand-pine">
+          Rincian Pengeluaran {periodLabel} ({expenses.length})
+        </h2>
+        {
+          expenses.length === 0 ? (
+            <p class="text-sm text-brand-muted">Belum ada pengeluaran tercatat pada periode {periodLabel}.</p>
+          ) : (
+            <div class="space-y-2.5">
+              {expenses.map((exp) => (
+                <div class="p-3.5 rounded-control bg-brand-cream/60 border border-brand-stone/50 flex items-center justify-between gap-3">
+                  <div class="min-w-0">
+                    <p class="text-xs font-bold uppercase text-brand-terracotta">
+                      {EXPENSE_CATEGORIES[exp.category] ?? exp.category} &middot; {exp.expense_date}
+                    </p>
+                    <p class="text-sm font-bold text-brand-pine">{exp.description}</p>
+                    <p class="text-sm font-extrabold text-brand-terracotta">{formatRupiah(exp.amount)}</p>
+                    {exp.receipt_image_url && (
+                      <a
+                        href={exp.receipt_image_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="inline-block mt-1 text-xs font-bold text-brand-ink underline"
+                      >
+                        Lihat Foto Nota
+                      </a>
+                    )}
+                  </div>
+                  <form action="/api/admin/expenses" method="POST">
+                    <input type="hidden" name="action" value="delete" />
+                    <input type="hidden" name="expense_id" value={exp.id} />
+                    <button
+                      type="submit"
+                      class="min-h-[44px] px-3 py-1.5 rounded-control border border-brand-stone bg-white text-xs font-semibold text-brand-muted hover:border-brand-alert hover:text-brand-alert"
+                    >
+                      Hapus
+                    </button>
+                  </form>
+                </div>
+              ))}
+            </div>
+          )
+        }
+      </section>
+    </div>
+  </div>
+</AppShell>

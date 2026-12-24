@@ -1,6 +1,7 @@
 ---
 import AppShell from '../layouts/AppShell.astro';
-import { createSupabaseServerClient } from '../lib/supabase';
+import { formatBillingPeriod, formatRupiah } from '../lib/billing';
+import { createSupabaseAdminClient, createSupabaseServerClient } from '../lib/supabase';
 import { maskNik } from '../lib/domain';
 import type { EmergencyContact } from './api/admin/emergency-contacts';
 
@@ -31,6 +32,9 @@ let pendingStatusReq: { id: string; target_status: string; reason: string; creat
 let houseSummary = { total: 0, active: 0, inactive: 0 };
 let announcements: AnnouncementItem[] = [];
 let emergencyContacts: EmergencyContact[] = [];
+let arrearsMode: 'private_only' | 'all_residents' = 'private_only';
+let ownUnpaidBills: Array<{ billing_year: number; billing_month: number; total_amount: number }> = [];
+let publicArrearsUnits: Array<{ displayLabel: string; count: number; total: number }> = [];
 
 if (supabase) {
   const [annRes, settingsRes] = await Promise.all([
@@ -41,7 +45,11 @@ if (supabase) {
       .order('is_pinned', { ascending: false })
       .order('created_at', { ascending: false })
       .limit(12),
-    supabase.from('app_settings').select('emergency_contacts').eq('id', 1).maybeSingle(),
+    supabase
+      .from('app_settings')
+      .select('emergency_contacts, arrears_visibility_mode')
+      .eq('id', 1)
+      .maybeSingle(),
   ]);
 
   if (annRes.data) {
@@ -49,6 +57,50 @@ if (supabase) {
   }
   if (Array.isArray(settingsRes.data?.emergency_contacts)) {
     emergencyContacts = settingsRes.data.emergency_contacts as EmergencyContact[];
+  }
+  if (settingsRes.data?.arrears_visibility_mode === 'all_residents') {
+    arrearsMode = 'all_residents';
+  }
+
+  // Load arrears info according to Admin privacy setting (never exposing inactive vacant houses or neighbor PII)
+  if (arrearsMode === 'all_residents') {
+    const adminClient = createSupabaseAdminClient();
+    if (adminClient) {
+      const { data: unpaidRows } = await adminClient
+        .from('billing_items')
+        .select('total_amount, houses:house_id(display_label, status)')
+        .in('status', ['unpaid', 'rejected'])
+        .limit(500);
+
+      const grouped = new Map<string, { displayLabel: string; count: number; total: number }>();
+      for (const r of (unpaidRows ?? []) as unknown as Array<{
+        total_amount: number;
+        houses: { display_label: string; status: string } | null;
+      }>) {
+        if (!r.houses || r.houses.status !== 'active') continue;
+        const curr = grouped.get(r.houses.display_label) ?? {
+          displayLabel: r.houses.display_label,
+          count: 0,
+          total: 0,
+        };
+        curr.count += 1;
+        curr.total += r.total_amount;
+        grouped.set(r.houses.display_label, curr);
+      }
+      publicArrearsUnits = Array.from(grouped.values()).sort((a, b) =>
+        a.displayLabel.localeCompare(b.displayLabel, 'id', { numeric: true }),
+      );
+    }
+  } else if (session.house && session.house.status === 'active') {
+    const { data: myUnpaid } = await supabase
+      .from('billing_items')
+      .select('billing_year, billing_month, total_amount')
+      .eq('house_id', session.house.id)
+      .in('status', ['unpaid', 'rejected'])
+      .order('billing_year', { ascending: false })
+      .order('billing_month', { ascending: false })
+      .limit(12);
+    ownUnpaidBills = (myUnpaid ?? []) as typeof ownUnpaidBills;
   }
 
   if (isAdmin) {
@@ -138,6 +190,66 @@ const dateFmt = new Intl.DateTimeFormat('id-ID', {
         <div role="alert" class="p-4 rounded-card bg-red-50 border border-brand-alert text-sm text-brand-alert font-medium">
           {errorMsg}
         </div>
+      )
+    }
+
+    <!-- Arrears Info Banner on Home (controlled by Admin arrears_visibility_mode) -->
+    {
+      arrearsMode === 'all_residents' && publicArrearsUnits.length > 0 && (
+        <section
+          aria-labelledby="home-arrears-public-heading"
+          class="bg-amber-50 border-2 border-brand-terracotta rounded-card p-5 space-y-3"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="home-arrears-public-heading" class="text-base font-extrabold text-brand-terracotta">
+              Informasi Tunggakan Iuran Komplek ({publicArrearsUnits.length} Unit Aktif)
+            </h2>
+            {!isAdmin && (
+              <a
+                href="/pembayaran"
+                class="inline-flex items-center min-h-[40px] px-3 py-1 rounded-control bg-brand-forest text-white text-xs font-bold"
+              >
+                Bayar Iuran
+              </a>
+            )}
+          </div>
+          <div class="flex flex-wrap gap-2">
+            {publicArrearsUnits.map((u) => (
+              <span class="inline-flex items-center px-2.5 py-1 rounded-control bg-white border border-brand-terracotta/50 text-xs font-bold text-brand-pine">
+                {u.displayLabel} ({u.count} bln &middot; {formatRupiah(u.total)})
+              </span>
+            ))}
+          </div>
+        </section>
+      )
+    }
+
+    {
+      arrearsMode === 'private_only' && !isAdmin && ownUnpaidBills.length > 0 && (
+        <section
+          aria-labelledby="home-arrears-private-heading"
+          class="bg-amber-50 border-2 border-brand-terracotta rounded-card p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
+        >
+          <div>
+            <h2 id="home-arrears-private-heading" class="text-base font-extrabold text-brand-terracotta">
+              Pengingat Tagihan Unit {session.house?.display_label}
+            </h2>
+            <p class="text-sm text-brand-pine mt-1">
+              Terdapat {ownUnpaidBills.length} tagihan belum lunas ({ownUnpaidBills
+                .map((b) => formatBillingPeriod(b.billing_year, b.billing_month))
+                .join(', ')}) senilai total{' '}
+              <strong>
+                {formatRupiah(ownUnpaidBills.reduce((s, b) => s + b.total_amount, 0))}
+              </strong>.
+            </p>
+          </div>
+          <a
+            href="/pembayaran"
+            class="inline-flex items-center justify-center min-h-[46px] px-4 py-2 rounded-control bg-brand-forest text-white text-sm font-bold shrink-0"
+          >
+            Bayar Sekarang
+          </a>
+        </section>
       )
     }
 

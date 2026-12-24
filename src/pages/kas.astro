@@ -1,0 +1,206 @@
+---
+import AppShell from '../layouts/AppShell.astro';
+import { INDONESIAN_MONTHS, formatBillingPeriod, formatRupiah } from '../lib/billing';
+import {
+  EXPENSE_CATEGORIES,
+  computeMonthlySeries,
+  computeSvgBarHeights,
+} from '../lib/finance';
+import { createSupabaseAdminClient, createSupabaseServerClient } from '../lib/supabase';
+
+const { session } = Astro.locals;
+if (!session.profile) {
+  return Astro.redirect('/login');
+}
+
+const now = new Date();
+const year = Number.parseInt(Astro.url.searchParams.get('year') ?? String(now.getFullYear()), 10) || now.getFullYear();
+const month = Number.parseInt(Astro.url.searchParams.get('month') ?? String(now.getMonth() + 1), 10) || now.getMonth() + 1;
+const periodLabel = formatBillingPeriod(year, month);
+const monthPrefix = `${year}-${String(month).padStart(2, '0')}`;
+
+// Use admin client strictly for aggregated non-PII totals after authenticating user session
+const admin = createSupabaseAdminClient();
+const userSupabase = createSupabaseServerClient(Astro.request, Astro.cookies);
+
+interface ExpenseRow {
+  id: string;
+  expense_date: string;
+  category: string;
+  amount: number;
+  description: string;
+  receipt_image_url: string | null;
+}
+
+let monthIncome = 0;
+let monthExpense = 0;
+let runningBalance = 0;
+let monthExpenses: ExpenseRow[] = [];
+let svgBars: ReturnType<typeof computeSvgBarHeights> = [];
+
+if (admin && userSupabase) {
+  const [payRes, expRes] = await Promise.all([
+    admin
+      .from('payments')
+      .select('amount_paid, billing_items:billing_item_id(billing_year, billing_month)')
+      .eq('status', 'confirmed')
+      .limit(3000),
+    userSupabase
+      .from('expenses')
+      .select('id, expense_date, category, amount, description, receipt_image_url')
+      .order('expense_date', { ascending: false })
+      .limit(1000),
+  ]);
+
+  const confirmedPayments = ((payRes.data ?? []) as unknown as Array<{
+    amount_paid: number;
+    billing_items: { billing_year: number; billing_month: number } | null;
+  }>).map((p) => ({
+    amount_paid: p.amount_paid,
+    billing_year: p.billing_items?.billing_year ?? year,
+    billing_month: p.billing_items?.billing_month ?? month,
+  }));
+
+  const allExpenses = (expRes.data ?? []) as ExpenseRow[];
+
+  runningBalance =
+    confirmedPayments.reduce((s, p) => s + p.amount_paid, 0) -
+    allExpenses.reduce((s, e) => s + e.amount, 0);
+
+  monthIncome = confirmedPayments
+    .filter((p) => p.billing_year === year && p.billing_month === month)
+    .reduce((s, p) => s + p.amount_paid, 0);
+
+  monthExpenses = allExpenses.filter((e) => e.expense_date.startsWith(monthPrefix));
+  monthExpense = monthExpenses.reduce((s, e) => s + e.amount, 0);
+
+  const series = computeMonthlySeries({
+    year,
+    month,
+    count: 6,
+    confirmedPayments,
+    expenses: allExpenses,
+  });
+  svgBars = computeSvgBarHeights(series, 110);
+}
+---
+
+<AppShell
+  title="Kas Transparan Komplek"
+  currentPath="/kas"
+  profile={session.profile}
+  house={session.house}
+>
+  <div class="space-y-6">
+    <header class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+      <div>
+        <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
+          Transparansi Keuangan GVUB LCS
+        </p>
+        <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
+          Ringkasan Kas Periode {periodLabel}
+        </h1>
+      </div>
+
+      <search>
+        <form action="/kas" method="GET" class="flex flex-wrap items-center gap-2">
+          <label for="kas-month" class="visually-hidden">Bulan</label>
+          <select id="kas-month" name="month" class="text-sm">
+            {INDONESIAN_MONTHS.map((mName, idx) => (
+              <option value={idx + 1} selected={idx + 1 === month}>{mName}</option>
+            ))}
+          </select>
+          <label for="kas-year" class="visually-hidden">Tahun</label>
+          <input id="kas-year" name="year" type="number" value={year} class="w-24 text-sm" />
+          <button
+            type="submit"
+            class="min-h-[48px] px-4 py-2 rounded-control bg-brand-forest text-white text-sm font-bold"
+          >
+            Lihat
+          </button>
+        </form>
+      </search>
+    </header>
+
+    <section class="grid grid-cols-1 sm:grid-cols-3 gap-4" aria-label="Ringkasan kas warga">
+      <article class="bg-white border border-brand-stone/70 rounded-card p-4">
+        <p class="text-xs font-bold text-brand-muted">Total Pemasukan {periodLabel}</p>
+        <p class="text-2xl font-extrabold text-brand-forest mt-1">{formatRupiah(monthIncome)}</p>
+      </article>
+      <article class="bg-white border border-brand-stone/70 rounded-card p-4">
+        <p class="text-xs font-bold text-brand-muted">Total Pengeluaran {periodLabel}</p>
+        <p class="text-2xl font-extrabold text-brand-terracotta mt-1">{formatRupiah(monthExpense)}</p>
+      </article>
+      <article class="bg-white border border-brand-stone/70 rounded-card p-4">
+        <p class="text-xs font-bold text-brand-muted">Saldo Kas Komplek Berjalan</p>
+        <p class="text-2xl font-extrabold text-brand-pine mt-1">{formatRupiah(runningBalance)}</p>
+      </article>
+    </section>
+
+    <section class="bg-white border border-brand-stone/70 rounded-card p-5" aria-labelledby="kas-chart-heading">
+      <h2 id="kas-chart-heading" class="text-base font-bold text-brand-pine mb-3">
+        Tren Kas Komplek 6 Bulan Terakhir
+      </h2>
+      <svg
+        viewBox="0 0 600 175"
+        width="600"
+        height="175"
+        role="img"
+        aria-labelledby="kas-svg-title"
+        class="w-full h-auto"
+      >
+        <title id="kas-svg-title">Grafik pemasukan dan pengeluaran kas komplek GVUB LCS</title>
+        <line x1="20" y1="138" x2="580" y2="138" stroke="#C6C2B6" stroke-width="1.5" />
+        {svgBars.map((bar, idx) => {
+          const xBase = 36 + idx * 92;
+          return (
+            <g>
+              <rect x={xBase} y={138 - bar.incomeH} width="24" height={bar.incomeH} rx="4" fill="#2E7635" />
+              <rect x={xBase + 28} y={138 - bar.expenseH} width="24" height={bar.expenseH} rx="4" fill="#AF3C08" />
+              <text x={xBase + 26} y="158" text-anchor="middle" font-size="12" font-weight="700" fill="#14341B">
+                {bar.label}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </section>
+
+    <section class="bg-white border border-brand-stone/70 rounded-card p-5 space-y-3" aria-labelledby="kas-exp-heading">
+      <h2 id="kas-exp-heading" class="text-lg font-bold text-brand-pine">
+        Rincian Pengeluaran {periodLabel} ({monthExpenses.length})
+      </h2>
+      {
+        monthExpenses.length === 0 ? (
+          <p class="text-sm text-brand-muted">Belum ada pengeluaran tercatat untuk periode {periodLabel}.</p>
+        ) : (
+          <div class="divide-y divide-brand-stone/40">
+            {monthExpenses.map((exp) => (
+              <div class="py-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p class="text-xs font-bold uppercase text-brand-terracotta">
+                    {EXPENSE_CATEGORIES[exp.category] ?? exp.category} &middot; {exp.expense_date}
+                  </p>
+                  <p class="text-sm font-bold text-brand-pine">{exp.description}</p>
+                </div>
+                <div class="text-right">
+                  <p class="text-sm font-extrabold text-brand-terracotta">{formatRupiah(exp.amount)}</p>
+                  {exp.receipt_image_url && (
+                    <a
+                      href={exp.receipt_image_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="text-xs font-bold text-brand-ink underline"
+                    >
+                      Lihat Nota
+                    </a>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )
+      }
+    </section>
+  </div>
+</AppShell>
