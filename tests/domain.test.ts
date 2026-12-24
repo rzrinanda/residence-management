@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  adminUsernameToInternalEmail,
   buildHouseCode,
   compareHousesNatural,
   isValidNik,
+  isValidUsername,
+  loginIdentifierToInternalEmail,
   maskNik,
   nikToInternalEmail,
   parseHouseCode,
@@ -22,6 +25,25 @@ describe('NIK validation and internal auth mapping', () => {
   it('maps NIK deterministically to internal email without exposing email to users', () => {
     expect(nikToInternalEmail('3273010101900001')).toBe('nik.3273010101900001@gvub-lcs.internal');
     expect(() => nikToInternalEmail('12345')).toThrow();
+  });
+
+  it('supports multiple admin usernames without NIK and routes unified login identifiers', () => {
+    expect(isValidUsername('admin')).toBe(true);
+    expect(isValidUsername('Bendahara.RW1')).toBe(true);
+    expect(isValidUsername('ab')).toBe(false);
+    expect(adminUsernameToInternalEmail('Bendahara_1')).toBe('admin.bendahara_1@gvub-lcs.internal');
+
+    expect(loginIdentifierToInternalEmail('3273010101900001')).toEqual({
+      kind: 'nik',
+      normalized: '3273010101900001',
+      email: 'nik.3273010101900001@gvub-lcs.internal',
+    });
+    expect(loginIdentifierToInternalEmail('Sekretaris.GVUB')).toEqual({
+      kind: 'admin',
+      normalized: 'sekretaris.gvub',
+      email: 'admin.sekretaris.gvub@gvub-lcs.internal',
+    });
+    expect(loginIdentifierToInternalEmail('12345')).toBeNull();
   });
 });
 

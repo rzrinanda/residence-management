@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 export const NIK_REGEX = /^[0-9]{16}$/;
+export const USERNAME_REGEX = /^[a-z0-9._-]{3,40}$/;
 export const BLOCK_REGEX = /^[A-Z]+[0-9]*$/;
 
 export interface ParsedHouseCode {
@@ -19,10 +20,19 @@ export function isValidNik(raw: string): boolean {
   return NIK_REGEX.test(sanitizeNik(raw));
 }
 
-export function maskNik(nik: string): string {
+export function maskNik(nik: string | null | undefined): string {
+  if (!nik) return '-';
   const clean = sanitizeNik(nik);
   if (clean.length !== 16) return nik;
   return `${clean.slice(0, 4)}********${clean.slice(12)}`;
+}
+
+export function sanitizeUsername(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
+export function isValidUsername(raw: string): boolean {
+  return USERNAME_REGEX.test(sanitizeUsername(raw));
 }
 
 export function nikToInternalEmail(nik: string, domain = 'gvub-lcs.internal'): string {
@@ -31,6 +41,40 @@ export function nikToInternalEmail(nik: string, domain = 'gvub-lcs.internal'): s
     throw new Error('Format NIK tidak valid.');
   }
   return `nik.${clean}@${domain.toLowerCase().trim()}`;
+}
+
+export function adminUsernameToInternalEmail(username: string, domain = 'gvub-lcs.internal'): string {
+  const clean = sanitizeUsername(username);
+  if (!USERNAME_REGEX.test(clean)) {
+    throw new Error('Format username admin tidak valid.');
+  }
+  return `admin.${clean}@${domain.toLowerCase().trim()}`;
+}
+
+export function loginIdentifierToInternalEmail(
+  rawIdentifier: string,
+  domain = 'gvub-lcs.internal',
+): { kind: 'nik' | 'admin'; normalized: string; email: string } | null {
+  const trimmed = rawIdentifier.trim();
+  if (!trimmed) return null;
+
+  const digitsOnly = sanitizeNik(trimmed);
+  if (/^[0-9\s-]+$/.test(trimmed)) {
+    if (!NIK_REGEX.test(digitsOnly)) return null;
+    return {
+      kind: 'nik',
+      normalized: digitsOnly,
+      email: nikToInternalEmail(digitsOnly, domain),
+    };
+  }
+
+  const normalizedUser = sanitizeUsername(trimmed);
+  if (!USERNAME_REGEX.test(normalizedUser)) return null;
+  return {
+    kind: 'admin',
+    normalized: normalizedUser,
+    email: adminUsernameToInternalEmail(normalizedUser, domain),
+  };
 }
 
 export function splitBlockForSort(block: string): { blockPrefix: string; blockNum: number } {
@@ -253,10 +297,14 @@ export const activatePasswordSchema = z
   });
 
 export const loginSchema = z.object({
-  nik: z
+  identifier: z
     .string()
-    .transform((v) => sanitizeNik(v))
-    .refine((v) => NIK_REGEX.test(v), 'Nomor KTP harus terdiri dari tepat 16 angka.'),
+    .trim()
+    .min(3, 'Masukkan Nomor KTP 16 angka atau username Admin.')
+    .refine(
+      (v) => loginIdentifierToInternalEmail(v) !== null,
+      'Masukkan Nomor KTP 16 angka untuk warga, atau username Admin (3-40 huruf/angka/titik/garis bawah).',
+    ),
   password: z.string().min(1, 'Password wajib diisi.'),
 });
 

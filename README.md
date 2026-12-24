@@ -27,9 +27,9 @@ Aplikasi web manajemen warga dan pengurus Perumahan GVUB LCS berbasis Astro SSR,
    - `PUBLIC_SUPABASE_URL`
    - `PUBLIC_SUPABASE_PUBLISHABLE_KEY`
    - `SUPABASE_SERVICE_ROLE_KEY` (ambil dari Supabase Dashboard -> Project Settings -> API Keys)
-2. Buat akun Admin pertama satu kali:
+2. Buat akun Admin pertama (bisa dijalankan berulang untuk beberapa username admin, tanpa perlu NIK):
    ```bash
-   BOOTSTRAP_ADMIN_NIK=3273010101900001 \
+   BOOTSTRAP_ADMIN_USERNAME=admin \
    BOOTSTRAP_ADMIN_NAME="Admin Pengurus GVUB LCS" \
    BOOTSTRAP_ADMIN_PASSWORD="PasswordKuat123" \
    node --env-file=.env scripts/bootstrap-admin.mjs

@@ -4,7 +4,8 @@ import { createSupabaseServerClient, getSupabaseConfig } from './supabase';
 export interface UserProfile {
   id: string;
   role: 'admin' | 'user';
-  nik: string;
+  nik: string | null;
+  username: string | null;
   full_name: string;
   phone: string;
   kk_number: string;
@@ -69,7 +70,7 @@ export async function loadSessionContext(
   const userId = userData.user.id;
   const { data: profile } = await supabase
     .from('profiles')
-    .select('id, role, nik, full_name, phone, kk_number, is_active')
+    .select('id, role, nik, username, full_name, phone, kk_number, is_active')
     .eq('id', userId)
     .maybeSingle();
 

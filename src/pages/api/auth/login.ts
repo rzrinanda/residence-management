@@ -1,5 +1,9 @@
 import type { APIRoute } from 'astro';
-import { isSameOriginPost, loginSchema, nikToInternalEmail } from '../../../lib/domain';
+import {
+  isSameOriginPost,
+  loginIdentifierToInternalEmail,
+  loginSchema,
+} from '../../../lib/domain';
 import { createSupabaseServerClient, getSupabaseConfig } from '../../../lib/supabase';
 
 function redirectLogin(params: Record<string, string>): Response {
@@ -25,30 +29,39 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
   }
 
   const form = await request.formData();
+  const rawIdentifier = String(form.get('identifier') ?? form.get('nik') ?? '').trim();
   const parsed = loginSchema.safeParse({
-    nik: String(form.get('nik') ?? ''),
+    identifier: rawIdentifier,
     password: String(form.get('password') ?? ''),
   });
 
   if (!parsed.success) {
     return redirectLogin({
-      error: parsed.error.issues[0]?.message ?? 'Periksa Nomor KTP dan Password Anda.',
-      nik: String(form.get('nik') ?? ''),
+      error: parsed.error.issues[0]?.message ?? 'Periksa Nomor KTP / Username dan Password Anda.',
+      identifier: rawIdentifier,
     });
   }
 
-  const { nik, password } = parsed.data;
-  const email = nikToInternalEmail(nik, internalEmailDomain);
+  const resolved = loginIdentifierToInternalEmail(parsed.data.identifier, internalEmailDomain);
+  if (!resolved) {
+    return redirectLogin({
+      error: 'Format Nomor KTP atau Username Admin tidak valid.',
+      identifier: rawIdentifier,
+    });
+  }
 
   const { data, error } = await supabase.auth.signInWithPassword({
-    email,
-    password,
+    email: resolved.email,
+    password: parsed.data.password,
   });
 
   if (error || !data.user) {
     return redirectLogin({
-      error: 'Nomor KTP atau Password tidak sesuai. Jika baru mendaftar, selesaikan aktivasi di halaman Daftar.',
-      nik,
+      error:
+        resolved.kind === 'admin'
+          ? 'Username Admin atau Password tidak sesuai.'
+          : 'Nomor KTP atau Password tidak sesuai. Jika baru mendaftar, selesaikan aktivasi di halaman Daftar.',
+      identifier: rawIdentifier,
     });
   }
 
@@ -62,7 +75,7 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
     await supabase.auth.signOut();
     return redirectLogin({
       error: 'Akun Anda belum aktif atau dinonaktifkan. Hubungi Admin pengurus.',
-      nik,
+      identifier: rawIdentifier,
     });
   }
 

@@ -97,7 +97,11 @@ function isActive(href: string): boolean {
           {profile.full_name || 'Pengguna GVUB LCS'}
         </p>
         <p class="text-xs text-brand-muted mt-0.5">
-          {isAdmin ? 'Admin Pengurus' : house ? `Unit ${house.display_label}` : 'Kepala Keluarga'}
+          {isAdmin
+            ? `Admin${profile.username ? ` (@${profile.username})` : ''}`
+            : house
+              ? `Unit ${house.display_label}`
+              : 'Kepala Keluarga'}
         </p>
         <form action="/api/auth/logout" method="POST" class="mt-3">
           <button

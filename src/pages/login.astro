@@ -8,7 +8,8 @@ if (session.profile) {
 
 const errorMsg = Astro.url.searchParams.get('error') ?? '';
 const statusParam = Astro.url.searchParams.get('status') ?? '';
-const prefillNik = Astro.url.searchParams.get('nik') ?? '';
+const prefillIdentifier =
+  Astro.url.searchParams.get('identifier') ?? Astro.url.searchParams.get('nik') ?? '';
 ---
 
 <BaseLayout title="Masuk" description="Masuk ke portal warga Perumahan GVUB LCS menggunakan Nomor KTP dan Password.">
@@ -27,10 +28,10 @@ const prefillNik = Astro.url.searchParams.get('nik') ?? '';
 
       <section class="bg-white border border-brand-stone/70 rounded-card p-6 sm:p-7">
         <h1 class="text-2xl font-extrabold text-brand-pine tracking-tight">
-          Masuk ke Portal Warga
+          Masuk ke Portal GVUB LCS
         </h1>
         <p class="mt-1.5 text-sm text-brand-muted">
-          Gunakan Nomor KTP 16 angka dan password yang sudah Anda aktifkan.
+          Warga masuk dengan Nomor KTP 16 angka. Admin masuk dengan username admin dan password.
         </p>
 
         {
@@ -67,33 +68,32 @@ const prefillNik = Astro.url.searchParams.get('nik') ?? '';
 
         <form action="/api/auth/login" method="POST" class="mt-6 space-y-5">
           <div>
-            <label for="login-nik" class="block text-sm font-bold text-brand-pine mb-1">
-              Nomor KTP (16 angka) <span aria-hidden="true" class="text-brand-terracotta">*</span>
+            <label for="login-identifier" class="block text-sm font-bold text-brand-pine mb-1">
+              Nomor KTP atau Username Admin <span aria-hidden="true" class="text-brand-terracotta">*</span>
             </label>
-            <p id="login-nik-hint" class="text-xs text-brand-muted mb-1.5">
-              Masukkan 16 angka NIK tanpa spasi.
+            <p id="login-identifier-hint" class="text-xs text-brand-muted mb-1.5">
+              Warga: 16 angka NIK tanpa spasi. Admin: username pengurus.
             </p>
             <input
-              id="login-nik"
-              name="nik"
+              id="login-identifier"
+              name="identifier"
               type="text"
-              inputmode="numeric"
               autocomplete="username"
               autocorrect="off"
               autocapitalize="none"
               spellcheck="false"
               enterkeyhint="next"
-              pattern="[0-9]{16}"
-              maxlength="16"
+              minlength="3"
+              maxlength="40"
               required
-              value={prefillNik}
-              aria-describedby="login-nik-hint"
-              data-error="login-nik-error"
-              placeholder="Contoh: 3273010101900001"
+              value={prefillIdentifier}
+              aria-describedby="login-identifier-hint"
+              data-error="login-identifier-error"
+              placeholder="Contoh: 3273010101900001 atau admin"
               class="w-full"
             />
-            <p id="login-nik-error" class="field-error">
-              Nomor KTP harus terdiri dari tepat 16 angka.
+            <p id="login-identifier-error" class="field-error">
+              Masukkan Nomor KTP 16 angka atau username Admin minimal 3 karakter.
             </p>
           </div>
 
