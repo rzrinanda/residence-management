@@ -23,6 +23,7 @@ const isAdmin = profile.role === 'admin';
 const navItems: NavItem[] = isAdmin
   ? [
       { href: '/admin/rumah', label: 'Master Rumah', shortLabel: 'Rumah' },
+      { href: '/admin/warga', label: 'Data Warga', shortLabel: 'Warga' },
       {
         href: '/admin/pendaftaran',
         label: 'Persetujuan',
@@ -35,6 +36,7 @@ const navItems: NavItem[] = isAdmin
     ]
   : [
       { href: '/', label: 'Beranda', shortLabel: 'Beranda' },
+      { href: '/profil', label: 'Data Keluarga', shortLabel: 'Keluarga' },
       { href: '/pengurus', label: 'Kepengurusan', shortLabel: 'Pengurus' },
     ];
 

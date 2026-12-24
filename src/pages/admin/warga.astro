@@ -1,0 +1,202 @@
+---
+import AppShell from '../../layouts/AppShell.astro';
+import { createSupabaseServerClient } from '../../lib/supabase';
+import { maskNik } from '../../lib/domain';
+
+const { session } = Astro.locals;
+if (!session.profile) {
+  return Astro.redirect('/login');
+}
+if (session.profile.role !== 'admin') {
+  return Astro.redirect('/');
+}
+
+const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
+const notice = Astro.url.searchParams.get('notice') ?? '';
+const errorMsg = Astro.url.searchParams.get('error') ?? '';
+
+interface WargaHouseRow {
+  id: string;
+  display_label: string;
+  status: 'active' | 'inactive';
+  profiles: { full_name: string; nik: string | null; phone: string; kk_number: string } | null;
+  household_members: Array<{ id: string; is_active: boolean }>;
+  resident_documents: Array<{
+    id: string;
+    doc_type: 'ktp' | 'kk' | 'photo';
+    verification_status: 'pending' | 'verified' | 'rejected';
+  }>;
+}
+
+let residents: WargaHouseRow[] = [];
+let pendingCount = 0;
+
+if (supabase) {
+  const [housesRes, regPendingRes, statusPendingRes] = await Promise.all([
+    supabase
+      .from('houses')
+      .select(
+        'id, display_label, status, profiles:head_of_household_id(full_name, nik, phone, kk_number), household_members(id, is_active), resident_documents(id, doc_type, verification_status)',
+      )
+      .not('head_of_household_id', 'is', null)
+      .order('block_prefix', { ascending: true })
+      .order('block_num', { ascending: true })
+      .order('house_number', { ascending: true })
+      .limit(300),
+    supabase
+      .from('registration_requests')
+      .select('*', { count: 'exact', head: true })
+      .eq('status', 'pending_approval'),
+    supabase
+      .from('house_status_requests')
+      .select('*', { count: 'exact', head: true })
+      .eq('status', 'pending'),
+  ]);
+
+  if (housesRes.data) {
+    residents = housesRes.data as unknown as WargaHouseRow[];
+  }
+  pendingCount = (regPendingRes.count ?? 0) + (statusPendingRes.count ?? 0);
+}
+---
+
+<AppShell
+  title="Data Warga dan Dokumen"
+  currentPath="/admin/warga"
+  profile={session.profile}
+  house={session.house}
+  pendingCount={pendingCount}
+>
+  <div class="space-y-6">
+    <header class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+      <div>
+        <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
+          Panel Pengurus GVUB LCS
+        </p>
+        <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
+          Data Warga dan Verifikasi Dokumen
+        </h1>
+        <p class="text-sm text-brand-muted mt-1">
+          Pantau kelengkapan data penghuni serta verifikasi dokumen KTP dan Kartu Keluarga secara privat.
+        </p>
+      </div>
+      <a
+        href="/api/admin/export-warga"
+        class="inline-flex items-center justify-center min-h-[46px] px-4 py-2 rounded-control bg-brand-forest text-white font-bold text-sm hover:bg-brand-ink self-start sm:self-auto"
+      >
+        Unduh CSV Data Warga
+      </a>
+    </header>
+
+    {
+      notice && (
+        <div role="status" class="p-4 rounded-card bg-white border border-brand-forest text-sm text-brand-pine font-medium">
+          {notice}
+        </div>
+      )
+    }
+
+    {
+      errorMsg && (
+        <div role="alert" class="p-4 rounded-card bg-red-50 border border-brand-alert text-sm text-brand-alert font-medium">
+          {errorMsg}
+        </div>
+      )
+    }
+
+    {
+      residents.length === 0 ? (
+        <div class="bg-white border border-brand-stone/70 rounded-card p-6 text-sm text-brand-muted">
+          Belum ada warga yang mengaktifkan akun Kepala Keluarga.
+        </div>
+      ) : (
+        <div tabindex="0" role="region" aria-labelledby="warga-caption" class="table-wrapper">
+          <table class="gvub-table">
+            <caption id="warga-caption" class="visually-hidden">
+              Daftar warga aktif GVUB LCS beserta status dokumen KTP dan Kartu Keluarga
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Unit</th>
+                <th scope="col">Kepala Keluarga</th>
+                <th scope="col">Penghuni</th>
+                <th scope="col">Dokumen KTP &amp; KK</th>
+              </tr>
+            </thead>
+            <tbody>
+              {residents.map((item) => {
+                const activeMembers = (item.household_members ?? []).filter((m) => m.is_active).length;
+                const ktp = (item.resident_documents ?? []).find((d) => d.doc_type === 'ktp');
+                const kk = (item.resident_documents ?? []).find((d) => d.doc_type === 'kk');
+                return (
+                  <tr>
+                    <th scope="row" class="font-bold text-brand-pine whitespace-nowrap">
+                      {item.display_label}
+                    </th>
+                    <td data-label="Kepala Keluarga">
+                      <div>
+                        <p class="font-bold text-brand-pine">{item.profiles?.full_name || '-'}</p>
+                        <p class="text-xs text-brand-muted">
+                          NIK {maskNik(item.profiles?.nik)} &middot; HP {item.profiles?.phone || '-'}
+                        </p>
+                      </div>
+                    </td>
+                    <td data-label="Penghuni">
+                      <span class="text-sm font-semibold text-brand-pine">{activeMembers} tambahan</span>
+                    </td>
+                    <td data-label="Dokumen" class="cell-actions">
+                      <div class="flex flex-col gap-2">
+                        {[
+                          { label: 'KTP', doc: ktp },
+                          { label: 'KK', doc: kk },
+                        ].map(({ label, doc }) =>
+                          doc ? (
+                            <div class="flex flex-wrap items-center gap-2">
+                              <a
+                                href={`/api/documents/${doc.id}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="inline-flex items-center min-h-[38px] px-2.5 py-1 rounded-control border border-brand-forest bg-brand-cream text-brand-ink text-xs font-bold"
+                              >
+                                Lihat {label}
+                              </a>
+                              {doc.verification_status === 'verified' ? (
+                                <span class="text-xs font-bold text-brand-forest">Terverifikasi</span>
+                              ) : (
+                                <form action="/api/admin/documents" method="POST" class="inline-flex gap-1.5">
+                                  <input type="hidden" name="doc_id" value={doc.id} />
+                                  <button
+                                    type="submit"
+                                    name="decision"
+                                    value="verified"
+                                    class="min-h-[38px] px-2.5 py-1 rounded-control bg-brand-forest text-white text-xs font-bold"
+                                  >
+                                    Verifikasi
+                                  </button>
+                                  <button
+                                    type="submit"
+                                    name="decision"
+                                    value="rejected"
+                                    class="min-h-[38px] px-2.5 py-1 rounded-control border border-brand-alert bg-white text-brand-alert text-xs font-bold"
+                                  >
+                                    Tolak
+                                  </button>
+                                </form>
+                              )}
+                            </div>
+                          ) : (
+                            <span class="text-xs text-brand-muted">{label}: belum diunggah</span>
+                          ),
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )
+    }
+  </div>
+</AppShell>
