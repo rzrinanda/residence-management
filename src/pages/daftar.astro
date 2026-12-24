@@ -226,9 +226,19 @@ if (stepParam === 'password' && nikParam && houseParam && admin) {
               </div>
 
               <div>
-                <label for="confirm-password" class="block text-sm font-bold text-brand-pine mb-1">
-                  Ulangi Password <span aria-hidden="true" class="text-brand-terracotta">*</span>
-                </label>
+                <div class="flex items-center justify-between gap-2 mb-1">
+                  <label for="confirm-password" class="block text-sm font-bold text-brand-pine">
+                    Ulangi Password <span aria-hidden="true" class="text-brand-terracotta">*</span>
+                  </label>
+                  <button
+                    type="button"
+                    data-password-toggle="confirm-password"
+                    aria-pressed="false"
+                    class="min-h-[44px] px-2.5 text-xs font-bold text-brand-ink underline underline-offset-2"
+                  >
+                    Tampilkan
+                  </button>
+                </div>
                 <input
                   id="confirm-password"
                   name="confirm_password"
