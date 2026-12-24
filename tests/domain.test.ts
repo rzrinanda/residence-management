@@ -11,6 +11,7 @@ import {
   parseHouseCode,
   parseHousesCsv,
   sanitizeNik,
+  verifyAdminUsernameConfirmation,
 } from '../src/lib/domain';
 
 describe('NIK validation and internal auth mapping', () => {
@@ -44,6 +45,14 @@ describe('NIK validation and internal auth mapping', () => {
       email: 'admin.sekretaris.gvub@gvub-lcs.internal',
     });
     expect(loginIdentifierToInternalEmail('12345')).toBeNull();
+  });
+
+  it('verifies admin username confirmation case-insensitively and rejects mismatches', () => {
+    expect(verifyAdminUsernameConfirmation('admin', 'admin')).toBe(true);
+    expect(verifyAdminUsernameConfirmation('  Admin ', 'admin')).toBe(true);
+    expect(verifyAdminUsernameConfirmation('admin2', 'admin')).toBe(false);
+    expect(verifyAdminUsernameConfirmation('', 'admin')).toBe(false);
+    expect(verifyAdminUsernameConfirmation('admin', null)).toBe(false);
   });
 });
 

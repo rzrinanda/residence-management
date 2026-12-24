@@ -308,6 +308,16 @@ export const loginSchema = z.object({
   password: z.string().min(1, 'Password wajib diisi.'),
 });
 
+export function verifyAdminUsernameConfirmation(
+  typedUsername: string,
+  expectedUsername: string | null | undefined,
+): boolean {
+  const expected = (expectedUsername ?? '').trim().toLowerCase();
+  const typed = typedUsername.trim().toLowerCase();
+  if (!expected || !typed) return false;
+  return typed === expected;
+}
+
 export function isSameOriginPost(request: Request, url: URL): boolean {
   const origin = request.headers.get('origin');
   if (!origin) {

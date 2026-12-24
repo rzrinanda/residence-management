@@ -13,6 +13,7 @@ if (session.profile.role !== 'admin') {
   return Astro.redirect('/');
 }
 
+const adminUsername = session.profile.username || 'admin';
 const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
 const completenessFilter = Astro.url.searchParams.get('kelengkapan') ?? 'all';
 const notice = Astro.url.searchParams.get('notice') ?? '';
@@ -23,7 +24,13 @@ interface WargaHouseRow {
   display_label: string;
   status: 'active' | 'inactive';
   occupancy_type: 'owner' | 'tenant' | 'vacant';
-  profiles: { full_name: string; nik: string | null; phone: string; kk_number: string } | null;
+  head_of_household_id: string | null;
+  profiles: { id: string; full_name: string; nik: string | null; phone: string; kk_number: string } | null;
+  house_users: Array<{
+    user_id: string;
+    member_role: 'head' | 'member';
+    profiles: { id: string; full_name: string; nik: string | null } | null;
+  }>;
   household_members: Array<{ id: string; is_active: boolean }>;
   resident_documents: Array<{
     id: string;
@@ -40,7 +47,7 @@ if (supabase) {
     supabase
       .from('houses')
       .select(
-        'id, display_label, status, occupancy_type, profiles:head_of_household_id(full_name, nik, phone, kk_number), household_members(id, is_active), resident_documents(id, doc_type, verification_status)',
+        'id, display_label, status, occupancy_type, head_of_household_id, profiles:head_of_household_id(id, full_name, nik, phone, kk_number), house_users(user_id, member_role, profiles:user_id(id, full_name, nik)), household_members(id, is_active), resident_documents(id, doc_type, verification_status)',
       )
       .not('head_of_household_id', 'is', null)
       .order('block_prefix', { ascending: true })
@@ -189,6 +196,7 @@ const filteredResidents = enrichedResidents.filter((r) => {
                 <th scope="col">Kepala Keluarga</th>
                 <th scope="col">Kelengkapan Data</th>
                 <th scope="col">Dokumen KTP &amp; KK</th>
+                <th scope="col">Akses Akun</th>
               </tr>
             </thead>
             <tbody>
@@ -197,6 +205,29 @@ const filteredResidents = enrichedResidents.filter((r) => {
                 const ktp = (item.resident_documents ?? []).find((d) => d.doc_type === 'ktp');
                 const kk = (item.resident_documents ?? []).find((d) => d.doc_type === 'kk');
                 const missingLabels = completeness.items.filter((i) => !i.completed).map((i) => i.label);
+                const accountMap = new Map<
+                  string,
+                  { id: string; fullName: string; nik: string | null; roleLabel: string }
+                >();
+                if (item.profiles?.id) {
+                  accountMap.set(item.profiles.id, {
+                    id: item.profiles.id,
+                    fullName: item.profiles.full_name || 'Kepala Keluarga',
+                    nik: item.profiles.nik,
+                    roleLabel: 'Kepala Keluarga',
+                  });
+                }
+                for (const hu of item.house_users ?? []) {
+                  if (hu.profiles?.id && !accountMap.has(hu.profiles.id)) {
+                    accountMap.set(hu.profiles.id, {
+                      id: hu.profiles.id,
+                      fullName: hu.profiles.full_name || 'User Tambahan',
+                      nik: hu.profiles.nik,
+                      roleLabel: hu.member_role === 'head' ? 'Kepala Keluarga' : 'User Tambahan',
+                    });
+                  }
+                }
+                const houseAccounts = Array.from(accountMap.values());
                 return (
                   <tr>
                     <th scope="row" class="whitespace-nowrap">
@@ -282,6 +313,82 @@ const filteredResidents = enrichedResidents.filter((r) => {
                           ),
                         )}
                       </div>
+                    </td>
+                    <td data-label="Akses Akun" class="cell-actions">
+                      {houseAccounts.length > 0 ? (
+                        <details class="max-w-[260px]">
+                          <summary class="inline-flex items-center justify-center min-h-[40px] px-3 py-1.5 rounded-control border border-brand-terracotta bg-white text-brand-terracotta text-xs font-bold hover:bg-amber-50">
+                            Reset Password
+                          </summary>
+                          <form
+                            action="/api/admin/reset-user-password"
+                            method="POST"
+                            class="mt-2 p-3 rounded-control border border-brand-stone/80 bg-brand-cream/70 space-y-2.5"
+                          >
+                            <input type="hidden" name="house_id" value={item.id} />
+
+                            {houseAccounts.length === 1 ? (
+                              <>
+                                <input type="hidden" name="user_id" value={houseAccounts[0].id} />
+                                <p class="text-xs text-brand-pine leading-snug">
+                                  Reset akun <strong>{houseAccounts[0].fullName}</strong> (NIK {maskNik(houseAccounts[0].nik)}).
+                                </p>
+                              </>
+                            ) : (
+                              <div>
+                                <label
+                                  for={`reset-user-${item.id}`}
+                                  class="block text-[11px] font-bold text-brand-pine mb-1"
+                                >
+                                  Pilih Akun Warga
+                                </label>
+                                <select
+                                  id={`reset-user-${item.id}`}
+                                  name="user_id"
+                                  required
+                                  class="w-full text-xs !min-h-[40px] !py-1.5"
+                                >
+                                  {houseAccounts.map((acc) => (
+                                    <option value={acc.id}>
+                                      {acc.fullName} ({acc.roleLabel})
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            )}
+
+                            <div>
+                              <label
+                                for={`confirm-admin-${item.id}`}
+                                class="block text-[11px] font-bold text-brand-pine mb-1"
+                              >
+                                Konfirmasi username admin ({adminUsername})
+                              </label>
+                              <input
+                                id={`confirm-admin-${item.id}`}
+                                name="confirm_username"
+                                type="text"
+                                autocomplete="off"
+                                autocapitalize="none"
+                                spellcheck="false"
+                                required
+                                placeholder={adminUsername}
+                                class="w-full text-xs !min-h-[40px] !py-1.5"
+                              />
+                            </div>
+
+                            <button
+                              type="submit"
+                              data-loading-text="Mereset..."
+                              class="w-full min-h-[40px] px-3 py-1.5 rounded-control bg-brand-terracotta text-white text-xs font-bold hover:opacity-95"
+                            >
+                              Konfirmasi Reset Password
+                            </button>
+                          </form>
+                        </details>
+                      ) : (
+                        <span class="text-xs text-brand-muted">-</span>
+                      )}
                     </td>
                   </tr>
                 );
