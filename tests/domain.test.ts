@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildHouseCode,
+  compareHousesNatural,
+  isValidNik,
+  maskNik,
+  nikToInternalEmail,
+  parseHouseCode,
+  parseHousesCsv,
+  sanitizeNik,
+} from '../src/lib/domain';
+
+describe('NIK validation and internal auth mapping', () => {
+  it('validates 16-digit NIK and strips non-digits', () => {
+    expect(sanitizeNik('3273 0101-0190 0001')).toBe('3273010101900001');
+    expect(isValidNik('3273010101900001')).toBe(true);
+    expect(isValidNik('327301010190000')).toBe(false);
+    expect(isValidNik('32730101019000012')).toBe(false);
+    expect(maskNik('3273010101900001')).toBe('3273********0001');
+  });
+
+  it('maps NIK deterministically to internal email without exposing email to users', () => {
+    expect(nikToInternalEmail('3273010101900001')).toBe('nik.3273010101900001@gvub-lcs.internal');
+    expect(() => nikToInternalEmail('12345')).toThrow();
+  });
+});
+
+describe('GVUB LCS house code parsing and natural sorting', () => {
+  it('parses all real GVUB LCS numbering formats and tolerances', () => {
+    expect(parseHouseCode('D1 No 2')).toMatchObject({
+      block: 'D1',
+      houseNumber: 2,
+      displayLabel: 'D1 No 2',
+    });
+    expect(parseHouseCode('D2 No 6')).toMatchObject({
+      block: 'D2',
+      houseNumber: 6,
+      displayLabel: 'D2 No 6',
+    });
+    expect(parseHouseCode('B No 11')).toMatchObject({
+      block: 'B',
+      houseNumber: 11,
+      displayLabel: 'B No 11',
+    });
+    expect(parseHouseCode('b1 no. 05')).toMatchObject({
+      block: 'B1',
+      houseNumber: 5,
+      displayLabel: 'B1 No 5',
+    });
+    expect(parseHouseCode('f4-3')).toMatchObject({
+      block: 'F4',
+      houseNumber: 3,
+      displayLabel: 'F4 No 3',
+    });
+    expect(parseHouseCode('invalid')).toBeNull();
+    expect(buildHouseCode('d1', '2')?.displayLabel).toBe('D1 No 2');
+  });
+
+  it('sorts houses naturally across single-letter and alphanumeric blocks', () => {
+    const unsorted = [
+      { block: 'F4', houseNumber: 3 },
+      { block: 'D2', houseNumber: 6 },
+      { block: 'B', houseNumber: 11 },
+      { block: 'B1', houseNumber: 5 },
+      { block: 'D1', houseNumber: 2 },
+      { block: 'B', houseNumber: 2 },
+    ];
+    const sorted = [...unsorted].sort(compareHousesNatural).map((h) => `${h.block} No ${h.houseNumber}`);
+    expect(sorted).toEqual(['B No 2', 'B No 11', 'B1 No 5', 'D1 No 2', 'D2 No 6', 'F4 No 3']);
+  });
+});
+
+describe('Bulk CSV house import parser', () => {
+  it('parses mixed single-column and multi-column CSV with deduplication', () => {
+    const csv = [
+      'nomor_rumah,status,hunian,catatan',
+      'F4 No 3,aktif,pemilik,',
+      'B No 11,nonaktif,kosong,Rumah belum dihuni',
+      'D1,2,aktif,kontrak,Penyewa baru',
+      'D2 No 6',
+      'D1 No 2,aktif,pemilik,Duplikat',
+      'BARIS RUSAK',
+    ].join('\n');
+
+    const { rows, errors } = parseHousesCsv(csv);
+    expect(rows.map((r) => r.display_label)).toEqual(['B No 11', 'D1 No 2', 'D2 No 6', 'F4 No 3']);
+    expect(rows[0]).toMatchObject({ status: 'inactive', occupancy_type: 'vacant' });
+    expect(rows[1]).toMatchObject({ status: 'active', occupancy_type: 'tenant' });
+    expect(errors.length).toBe(2);
+  });
+});

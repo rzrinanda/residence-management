@@ -1,0 +1,14 @@
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Dependencies & Build outputs
+node_modules/
+dist/
+.astro/
+.vercel/
+
+# OS & Editor
+.DS_Store
+*.log

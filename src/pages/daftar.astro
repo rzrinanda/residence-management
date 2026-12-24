@@ -1,0 +1,347 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { createSupabaseAdminClient } from '../lib/supabase';
+
+const { session } = Astro.locals;
+if (session.profile) {
+  return Astro.redirect(session.profile.role === 'admin' ? '/admin/rumah' : '/');
+}
+
+const statusParam = Astro.url.searchParams.get('status') ?? '';
+const stepParam = Astro.url.searchParams.get('step') ?? '';
+const messageParam = Astro.url.searchParams.get('message') ?? '';
+const nikParam = Astro.url.searchParams.get('nik') ?? '';
+const houseParam = Astro.url.searchParams.get('house') ?? '';
+
+// Load master house labels for datalist suggestions (no PII exposed — unit labels only)
+let houseOptions: string[] = [];
+const admin = createSupabaseAdminClient();
+if (admin) {
+  const { data } = await admin
+    .from('houses')
+    .select('display_label')
+    .order('block_prefix', { ascending: true })
+    .order('block_num', { ascending: true })
+    .order('house_number', { ascending: true })
+    .limit(300);
+  if (data) {
+    houseOptions = data.map((row) => row.display_label as string);
+  }
+}
+
+// Verify server-side before rendering password step so tampering with URL query (?step=password) cannot expose password setup for unapproved or active NIKs
+let showPasswordStep = false;
+let verifiedHouseLabel = houseParam;
+
+if (stepParam === 'password' && nikParam && houseParam && admin) {
+  const { data: houseRow } = await admin
+    .from('houses')
+    .select('id, display_label')
+    .eq('display_label', houseParam)
+    .maybeSingle();
+
+  if (houseRow) {
+    const { data: regRow } = await admin
+      .from('registration_requests')
+      .select('id')
+      .eq('nik', nikParam.replace(/\D/g, ''))
+      .eq('house_id', houseRow.id)
+      .eq('status', 'approved_awaiting_password')
+      .maybeSingle();
+
+    if (regRow) {
+      showPasswordStep = true;
+      verifiedHouseLabel = houseRow.display_label;
+    }
+  }
+}
+---
+
+<BaseLayout
+  title="Daftar dan Aktivasi Warga"
+  description="Pendaftaran akun Kepala Keluarga Perumahan GVUB LCS menggunakan Nomor KTP dan Nomor Rumah."
+>
+  <main id="main-content" class="min-h-screen flex flex-col justify-center px-4 py-8 sm:px-6">
+    <div class="w-full max-w-md mx-auto">
+      <div class="mb-6 flex justify-center">
+        <a href="/login">
+          <img
+            src="/images/gvub-lcs-logo.svg"
+            alt="Perumahan GVUB LCS"
+            width="240"
+            height="120"
+            fetchpriority="high"
+            class="w-56 sm:w-64 h-auto"
+          />
+        </a>
+      </div>
+
+      <section class="bg-white border border-brand-stone/70 rounded-card p-6 sm:p-7">
+        <h1 class="text-2xl font-extrabold text-brand-pine tracking-tight">
+          {showPasswordStep ? 'Buat Password Akun' : 'Daftar atau Aktivasi Warga'}
+        </h1>
+
+        <!-- Clear 2-step indicator matching the real resident registration flow -->
+        <nav aria-label="Tahap pendaftaran" class="mt-3">
+          <ol class="flex items-center gap-2 text-xs font-bold">
+            <li
+              aria-current={!showPasswordStep ? 'step' : undefined}
+              class:list={[
+                'px-2.5 py-1 rounded-control',
+                !showPasswordStep
+                  ? 'bg-brand-pine text-white'
+                  : 'bg-brand-cream text-brand-ink border border-brand-forest',
+              ]}
+            >
+              1. Nomor KTP &amp; Rumah
+            </li>
+            <li
+              aria-current={showPasswordStep ? 'step' : undefined}
+              class:list={[
+                'px-2.5 py-1 rounded-control',
+                showPasswordStep
+                  ? 'bg-brand-pine text-white'
+                  : 'bg-brand-cream text-brand-muted border border-brand-stone',
+              ]}
+            >
+              2. Buat Password
+            </li>
+          </ol>
+        </nav>
+
+        {
+          !session.adminClientReady && (
+            <div role="alert" class="mt-4 p-3.5 rounded-control bg-amber-50 border border-amber-300 text-sm text-amber-950">
+              Kunci SUPABASE_SERVICE_ROLE_KEY belum diisi di .env server. Proses pendaftaran memerlukan kunci server tersebut.
+            </div>
+          )
+        }
+
+        {
+          statusParam === 'submitted' && messageParam && (
+            <div role="status" class="mt-4 p-4 rounded-control bg-brand-cream border border-brand-forest text-sm text-brand-pine">
+              <p class="font-bold">Pengajuan Terkirim</p>
+              <p class="mt-1">{messageParam}</p>
+            </div>
+          )
+        }
+
+        {
+          statusParam === 'pending' && messageParam && (
+            <div role="status" class="mt-4 p-4 rounded-control bg-amber-50 border border-amber-400 text-sm text-amber-950">
+              <p class="font-bold">Menunggu Persetujuan Admin</p>
+              <p class="mt-1">{messageParam}</p>
+            </div>
+          )
+        }
+
+        {
+          statusParam === 'already_active' && messageParam && (
+            <div role="status" class="mt-4 p-4 rounded-control bg-brand-sky border border-pillar-air text-sm text-brand-pine">
+              <p class="font-bold">Akun Sudah Aktif</p>
+              <p class="mt-1">{messageParam}</p>
+              <a
+                href={`/login?nik=${encodeURIComponent(nikParam)}`}
+                class="inline-flex items-center justify-center mt-3 min-h-[44px] px-4 py-2 rounded-control bg-brand-forest text-white font-bold text-sm"
+              >
+                Lanjut ke Halaman Login
+              </a>
+            </div>
+          )
+        }
+
+        {
+          statusParam === 'error' && messageParam && (
+            <div role="alert" class="mt-4 p-3.5 rounded-control bg-red-50 border border-brand-alert text-sm text-brand-alert font-medium">
+              {messageParam}
+            </div>
+          )
+        }
+
+        {
+          showPasswordStep ? (
+            <form action="/api/auth/activate-password" method="POST" class="mt-5 space-y-5">
+              <div role="status" class="p-3.5 rounded-control bg-brand-cream border border-brand-forest text-sm text-brand-pine">
+                Pendaftaran Anda untuk unit <strong>{verifiedHouseLabel}</strong> sudah disetujui Admin. Buat password untuk langsung masuk ke Beranda.
+              </div>
+
+              <input type="hidden" name="nik" value={nikParam} />
+              <input type="hidden" name="house_code" value={verifiedHouseLabel} />
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm bg-brand-cream/60 border border-brand-stone/50 rounded-control p-3">
+                <div>
+                  <span class="block text-xs text-brand-muted">Nomor KTP</span>
+                  <span class="font-bold text-brand-pine">{nikParam}</span>
+                </div>
+                <div>
+                  <span class="block text-xs text-brand-muted">Nomor Rumah</span>
+                  <span class="font-bold text-brand-pine">{verifiedHouseLabel}</span>
+                </div>
+              </div>
+
+              <div>
+                <div class="flex items-center justify-between gap-2 mb-1">
+                  <label for="new-password" class="block text-sm font-bold text-brand-pine">
+                    Password Baru <span aria-hidden="true" class="text-brand-terracotta">*</span>
+                  </label>
+                  <button
+                    type="button"
+                    data-password-toggle="new-password"
+                    aria-pressed="false"
+                    class="min-h-[44px] px-2.5 text-xs font-bold text-brand-ink underline underline-offset-2"
+                  >
+                    Tampilkan
+                  </button>
+                </div>
+                <p id="pw-hint" class="text-xs text-brand-muted mb-1.5">
+                  Minimal 8 karakter. Password ini dipakai untuk login bersama Nomor KTP.
+                </p>
+                <input
+                  id="new-password"
+                  name="password"
+                  type="password"
+                  autocomplete="new-password"
+                  enterkeyhint="next"
+                  minlength="8"
+                  maxlength="72"
+                  required
+                  aria-describedby="pw-hint"
+                  data-error="new-password-error"
+                  class="w-full"
+                />
+                <p id="new-password-error" class="field-error">
+                  Password minimal 8 karakter.
+                </p>
+              </div>
+
+              <div>
+                <label for="confirm-password" class="block text-sm font-bold text-brand-pine mb-1">
+                  Ulangi Password <span aria-hidden="true" class="text-brand-terracotta">*</span>
+                </label>
+                <input
+                  id="confirm-password"
+                  name="confirm_password"
+                  type="password"
+                  autocomplete="new-password"
+                  enterkeyhint="done"
+                  minlength="8"
+                  maxlength="72"
+                  required
+                  data-error="confirm-password-error"
+                  class="w-full"
+                />
+                <p id="confirm-password-error" class="field-error">
+                  Masukkan ulang password yang sama.
+                </p>
+              </div>
+
+              <button
+                type="submit"
+                data-loading-text="Mengaktifkan akun..."
+                class="w-full min-h-[48px] px-4 py-3 rounded-control bg-brand-forest text-white font-bold text-base hover:bg-brand-ink active:bg-brand-pine"
+              >
+                Simpan Password dan Masuk
+              </button>
+
+              <a
+                href="/daftar"
+                class="block text-center text-sm font-semibold text-brand-muted hover:text-brand-pine py-1"
+              >
+                Gunakan Nomor KTP atau Rumah lain
+              </a>
+            </form>
+          ) : (
+            <form action="/api/auth/register-check" method="POST" class="mt-5 space-y-5">
+              <p class="text-sm text-brand-muted">
+                Masukkan Nomor KTP dan Nomor Rumah untuk mendaftar pertama kali atau mengecek apakah Admin sudah menyetujui akun Anda.
+              </p>
+
+              <div>
+                <label for="reg-nik" class="block text-sm font-bold text-brand-pine mb-1">
+                  Nomor KTP (16 angka) <span aria-hidden="true" class="text-brand-terracotta">*</span>
+                </label>
+                <p id="reg-nik-hint" class="text-xs text-brand-muted mb-1.5">
+                  Satu rumah hanya dapat didaftarkan oleh satu Kepala Keluarga.
+                </p>
+                <input
+                  id="reg-nik"
+                  name="nik"
+                  type="text"
+                  inputmode="numeric"
+                  autocomplete="off"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  enterkeyhint="next"
+                  pattern="[0-9]{16}"
+                  maxlength="16"
+                  required
+                  value={nikParam}
+                  aria-describedby="reg-nik-hint"
+                  data-error="reg-nik-error"
+                  placeholder="Contoh: 3273010101900001"
+                  class="w-full"
+                />
+                <p id="reg-nik-error" class="field-error">
+                  Nomor KTP harus terdiri dari tepat 16 angka.
+                </p>
+              </div>
+
+              <div>
+                <label for="reg-house" class="block text-sm font-bold text-brand-pine mb-1">
+                  Nomor Rumah <span aria-hidden="true" class="text-brand-terracotta">*</span>
+                </label>
+                <p id="reg-house-hint" class="text-xs text-brand-muted mb-1.5">
+                  Format blok dan nomor, contoh: D1 No 2, D2 No 6, B No 11, atau F4 No 3.
+                </p>
+                <input
+                  id="reg-house"
+                  name="house_code"
+                  type="text"
+                  list={houseOptions.length > 0 ? 'gvub-house-list' : undefined}
+                  autocomplete="off"
+                  autocorrect="off"
+                  spellcheck="false"
+                  enterkeyhint="done"
+                  required
+                  value={houseParam}
+                  aria-describedby="reg-house-hint"
+                  data-error="reg-house-error"
+                  placeholder="Contoh: D1 No 2"
+                  class="w-full"
+                />
+                {houseOptions.length > 0 && (
+                  <datalist id="gvub-house-list">
+                    {houseOptions.map((label) => (
+                      <option value={label} />
+                    ))}
+                  </datalist>
+                )}
+                <p id="reg-house-error" class="field-error">
+                  Nomor rumah wajib diisi, contoh: D1 No 2.
+                </p>
+              </div>
+
+              <button
+                type="submit"
+                data-loading-text="Memeriksa data..."
+                class="w-full min-h-[48px] px-4 py-3 rounded-control bg-brand-forest text-white font-bold text-base hover:bg-brand-ink active:bg-brand-pine"
+              >
+                Lanjutkan
+              </button>
+            </form>
+          )
+        }
+
+        <div class="mt-6 pt-5 border-t border-brand-stone/50 text-center">
+          <a
+            href="/login"
+            class="inline-flex items-center justify-center min-h-[44px] px-3 text-sm font-bold text-brand-ink hover:underline"
+          >
+            Sudah punya password? Masuk di sini
+          </a>
+        </div>
+      </section>
+    </div>
+  </main>
+</BaseLayout>

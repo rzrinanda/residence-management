@@ -1,0 +1,182 @@
+---
+import BaseLayout from './BaseLayout.astro';
+import type { UserHouse, UserProfile } from '../lib/auth';
+
+interface NavItem {
+  href: string;
+  label: string;
+  shortLabel: string;
+  badgeCount?: number;
+}
+
+interface Props {
+  title: string;
+  currentPath: string;
+  profile: UserProfile;
+  house: UserHouse | null;
+  pendingCount?: number;
+}
+
+const { title, currentPath, profile, house, pendingCount = 0 } = Astro.props;
+const isAdmin = profile.role === 'admin';
+
+const navItems: NavItem[] = isAdmin
+  ? [
+      { href: '/admin/rumah', label: 'Master Rumah', shortLabel: 'Rumah' },
+      {
+        href: '/admin/pendaftaran',
+        label: 'Persetujuan',
+        shortLabel: 'Persetujuan',
+        badgeCount: pendingCount,
+      },
+      { href: '/', label: 'Beranda', shortLabel: 'Beranda' },
+    ]
+  : [{ href: '/', label: 'Beranda', shortLabel: 'Beranda' }];
+
+function isActive(href: string): boolean {
+  if (href === '/') return currentPath === '/';
+  return currentPath.startsWith(href);
+}
+---
+
+<BaseLayout title={title}>
+  <div class="min-h-screen md:flex">
+    <!-- Desktop Sidebar Shell (deliberate visual hierarchy, real Sprint 1 destinations only) -->
+    <aside
+      class="hidden md:flex md:w-64 md:flex-col md:border-r md:border-brand-stone/60 md:bg-white md:sticky md:top-0 md:h-screen"
+      aria-label="Navigasi desktop"
+    >
+      <div class="px-5 py-5 border-b border-brand-stone/50">
+        <a href={isAdmin ? '/admin/rumah' : '/'} class="block focus-visible:rounded-control">
+          <img
+            src="/images/gvub-lcs-logo.svg"
+            alt="Perumahan GVUB LCS"
+            width="180"
+            height="90"
+            fetchpriority="high"
+            class="w-40 h-auto"
+          />
+        </a>
+      </div>
+
+      <nav class="flex-1 px-3 py-5 space-y-1.5" aria-label="Menu utama">
+        <p class="px-3 pb-2 text-xs font-bold uppercase tracking-wider text-brand-muted">
+          {isAdmin ? 'Panel Pengurus' : 'Menu Warga'}
+        </p>
+        {
+          navItems.map((item) => {
+            const active = isActive(item.href);
+            return (
+              <a
+                href={item.href}
+                aria-current={active ? 'page' : undefined}
+                class:list={[
+                  'flex items-center justify-between min-h-[44px] px-3.5 py-2.5 rounded-control text-sm font-semibold transition-colors',
+                  active
+                    ? 'bg-brand-cream text-brand-pine border-l-4 border-brand-forest'
+                    : 'text-brand-muted hover:bg-brand-cream/70 hover:text-brand-pine',
+                ]}
+              >
+                <span>{item.label}</span>
+                {item.badgeCount && item.badgeCount > 0 ? (
+                  <span
+                    class="inline-flex items-center justify-center min-w-[24px] h-6 px-2 rounded-full bg-brand-terracotta text-white text-xs font-bold"
+                    aria-label={`${item.badgeCount} menunggu persetujuan`}
+                  >
+                    {item.badgeCount}
+                  </span>
+                ) : null}
+              </a>
+            );
+          })
+        }
+      </nav>
+
+      <div class="p-4 border-t border-brand-stone/50 bg-brand-cream/60">
+        <p class="text-sm font-bold text-brand-pine truncate">
+          {profile.full_name || 'Pengguna GVUB LCS'}
+        </p>
+        <p class="text-xs text-brand-muted mt-0.5">
+          {isAdmin ? 'Admin Pengurus' : house ? `Unit ${house.display_label}` : 'Kepala Keluarga'}
+        </p>
+        <form action="/api/auth/logout" method="POST" class="mt-3">
+          <button
+            type="submit"
+            class="w-full min-h-[44px] px-3 py-2 text-sm font-semibold text-brand-pine bg-white border border-brand-stone rounded-control hover:bg-brand-cream active:bg-brand-stone/30"
+          >
+            Keluar
+          </button>
+        </form>
+      </div>
+    </aside>
+
+    <!-- Main Column -->
+    <div class="flex-1 flex flex-col min-w-0">
+      <!-- Compact Mobile Top Header -->
+      <header class="md:hidden sticky top-0 z-30 bg-white border-b border-brand-stone/60 px-4 py-2.5 flex items-center justify-between gap-3">
+        <a href={isAdmin ? '/admin/rumah' : '/'} class="shrink-0">
+          <img
+            src="/images/gvub-lcs-logo.svg"
+            alt="Perumahan GVUB LCS"
+            width="128"
+            height="64"
+            fetchpriority="high"
+            class="h-10 w-auto"
+          />
+        </a>
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="text-xs font-bold text-brand-ink truncate">
+            {isAdmin ? 'Admin' : house ? house.display_label : 'Warga'}
+          </span>
+          <form action="/api/auth/logout" method="POST">
+            <button
+              type="submit"
+              class="min-h-[44px] px-3 py-1.5 text-xs font-semibold text-brand-pine bg-brand-cream border border-brand-stone rounded-control"
+            >
+              Keluar
+            </button>
+          </form>
+        </div>
+      </header>
+
+      <main id="main-content" class="flex-1 w-full max-w-6xl mx-auto px-4 py-5 md:px-8 md:py-8 has-bottom-nav">
+        <slot />
+      </main>
+    </div>
+
+    <!-- Mobile Fixed Bottom Navigation (compact, 44px+ targets, safe-area aware) -->
+    <nav
+      class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-brand-stone/70 px-2 pt-1.5 pb-[calc(0.45rem+env(safe-area-inset-bottom,0px))]"
+      aria-label="Navigasi bawah"
+    >
+      <ul class="flex items-center justify-around gap-1">
+        {
+          navItems.map((item) => {
+            const active = isActive(item.href);
+            return (
+              <li class="flex-1">
+                <a
+                  href={item.href}
+                  aria-current={active ? 'page' : undefined}
+                  class:list={[
+                    'flex items-center justify-center gap-1.5 min-h-[44px] px-2 py-2 rounded-control text-xs font-bold text-center',
+                    active
+                      ? 'bg-brand-cream text-brand-pine border-b-2 border-brand-forest'
+                      : 'text-brand-muted',
+                  ]}
+                >
+                  <span>{item.shortLabel}</span>
+                  {item.badgeCount && item.badgeCount > 0 ? (
+                    <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-brand-terracotta text-white text-[11px] font-bold">
+                      {item.badgeCount}
+                    </span>
+                  ) : null}
+                </a>
+              </li>
+            );
+          })
+        }
+      </ul>
+    </nav>
+  </div>
+</BaseLayout>

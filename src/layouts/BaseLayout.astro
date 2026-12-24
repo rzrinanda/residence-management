@@ -1,0 +1,131 @@
+---
+import '../styles/global.css';
+
+interface Props {
+  title: string;
+  description?: string;
+}
+
+const {
+  title,
+  description = 'Aplikasi manajemen warga Perumahan GVUB LCS yang ringan, cepat, dan aman.',
+} = Astro.props;
+---
+
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#1F5829" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>{title} | Perumahan GVUB LCS</title>
+  </head>
+  <body class="bg-brand-cream text-brand-pine antialiased">
+    <a href="#main-content" class="skip-link">Lewati ke konten utama</a>
+    <slot />
+
+    <!-- Lightweight ES2015 progressive enhancement: password visibility toggle + accessible validation sync -->
+    <script is:inline>
+      (function () {
+        // 1. Accessible password show/hide buttons
+        var toggles = document.querySelectorAll('[data-password-toggle]');
+        for (var i = 0; i < toggles.length; i++) {
+          toggles[i].addEventListener('click', function () {
+            var targetId = this.getAttribute('data-password-toggle');
+            var input = targetId ? document.getElementById(targetId) : null;
+            if (!input) return;
+            var isHidden = input.getAttribute('type') === 'password';
+            input.setAttribute('type', isHidden ? 'text' : 'password');
+            this.setAttribute('aria-pressed', isHidden ? 'true' : 'false');
+            this.textContent = isHidden ? 'Sembunyikan' : 'Tampilkan';
+          });
+        }
+
+        // 2. Sync aria-invalid & aria-describedby after user interaction (with fallback for browsers without :user-invalid)
+        var supportsUserInvalid = false;
+        try {
+          supportsUserInvalid = Boolean(window.CSS && CSS.supports && CSS.supports('selector(:user-invalid)'));
+        } catch (e) {
+          supportsUserInvalid = false;
+        }
+
+        function linkError(el, shown) {
+          var errId = el.getAttribute('data-error');
+          if (!errId) return;
+          var current = (el.getAttribute('aria-describedby') || '').split(/\s+/).filter(function (id) {
+            return id && id !== errId;
+          });
+          if (shown) current.push(errId);
+          if (current.length) el.setAttribute('aria-describedby', current.join(' '));
+          else el.removeAttribute('aria-describedby');
+        }
+
+        function syncField(el) {
+          if (!el || !el.matches || !el.matches('input, select, textarea')) return;
+          var isInvalid = supportsUserInvalid
+            ? el.matches(':user-invalid')
+            : el.classList.contains('user-invalid-fallback');
+          el.setAttribute('aria-invalid', isInvalid ? 'true' : 'false');
+          linkError(el, isInvalid);
+        }
+
+        var fields = document.querySelectorAll('input, select, textarea');
+        for (var j = 0; j < fields.length; j++) {
+          if (!fields[j].hasAttribute('aria-invalid')) {
+            fields[j].setAttribute('aria-invalid', 'false');
+          }
+        }
+
+        document.addEventListener(
+          'blur',
+          function (e) {
+            var el = e.target;
+            if (!el || !el.validity) return;
+            if (!supportsUserInvalid && el.value !== '') {
+              el.classList.toggle('user-invalid-fallback', !el.validity.valid);
+            }
+            syncField(el);
+          },
+          true,
+        );
+
+        document.addEventListener('input', function (e) {
+          var el = e.target;
+          if (!el || !el.validity) return;
+          if (!supportsUserInvalid && el.classList.contains('user-invalid-fallback')) {
+            el.classList.toggle('user-invalid-fallback', !el.validity.valid);
+          }
+          syncField(el);
+        });
+
+        document.addEventListener(
+          'invalid',
+          function (e) {
+            var el = e.target;
+            if (!el) return;
+            if (!supportsUserInvalid) {
+              el.classList.add('user-invalid-fallback');
+            }
+            syncField(el);
+          },
+          true,
+        );
+
+        // 3. Prevent accidental double form submission
+        var forms = document.querySelectorAll('form[method="POST"], form[method="post"]');
+        for (var k = 0; k < forms.length; k++) {
+          forms[k].addEventListener('submit', function () {
+            var submitBtn = this.querySelector('button[type="submit"]');
+            if (submitBtn && !submitBtn.disabled) {
+              submitBtn.disabled = true;
+              var loadingText = submitBtn.getAttribute('data-loading-text');
+              if (loadingText) submitBtn.textContent = loadingText;
+            }
+          });
+        }
+      })();
+    </script>
+  </body>
+</html>

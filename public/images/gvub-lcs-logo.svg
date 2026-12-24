@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320" width="640" height="320" role="img" aria-label="Logo Perumahan GVUB LCS bergaya minimalis dengan gabungan simbol maskot Gevi dan Lecis">
+  <defs>
+    <clipPath id="gevi-orb-clip">
+      <circle cx="79" cy="137" r="26" />
+    </clipPath>
+    <clipPath id="lecis-orb-clip">
+      <circle cx="125" cy="137" r="26" />
+    </clipPath>
+  </defs>
+
+  <!-- Clean warm cream canvas matching video surface (#FCFCF3) -->
+  <rect width="640" height="320" fill="#FCFCF3" />
+
+  <!-- LEFT: Minimalist Architectural House + Fused Gevi & Lecis Mark -->
+  <g id="gvub-mark" transform="translate(84, 54)">
+    <!-- Open Minimalist House Outline matching reference geometry -->
+    <path
+      d="M 16,96 L 94,22 Q 102,14 110,22 L 188,96 Q 194,102 194,111 L 194,174 Q 194,196 172,196 L 40,196"
+      fill="none"
+      stroke="#1F5829"
+      stroke-width="15"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+
+    <!-- Central Grounding Stem rising from floor to cradle the fused emblem -->
+    <line
+      x1="102"
+      y1="194"
+      x2="102"
+      y2="167"
+      stroke="#1F5829"
+      stroke-width="12.5"
+      stroke-linecap="round"
+    />
+
+    <!-- FUSED GEVI & LECIS EMBLEM INSIDE HOUSE (generous breathing room from roof) -->
+    <!-- Gevi (left): 3-segment fan crown in video Green, Red, Gold -->
+    <path d="M 75,107 L 54,100 A 24,24 0 0,1 66,85 Z" fill="#2DA254" />
+    <path d="M 79,106 L 69,84 A 24,24 0 0,1 89,84 Z" fill="#D93B2B" />
+    <path d="M 83,107 L 92,85 A 24,24 0 0,1 104,100 Z" fill="#F2BC1B" />
+
+    <!-- Lecis (right): Twin-leaf sprout -->
+    <path d="M 126,109 L 126,93" fill="none" stroke="#1F5829" stroke-width="4.5" stroke-linecap="round" />
+    <path d="M 125,95 C 118,84 106,85 103,94 C 111,100 120,100 125,95 Z" fill="#2DA254" />
+    <path d="M 127,95 C 133,82 147,81 151,91 C 143,100 133,100 127,95 Z" fill="#4CAC54" />
+
+    <!-- Gevi Orb (left) with signature dark-green lower band + gold arc -->
+    <circle cx="79" cy="137" r="26" fill="#4CAC54" />
+    <g clip-path="url(#gevi-orb-clip)">
+      <path d="M 50,148 Q 79,161 108,148 L 108,170 L 50,170 Z" fill="#2E7635" />
+      <path d="M 55,147 Q 79,158 103,147" fill="none" stroke="#F2D23C" stroke-width="4.5" stroke-linecap="round" />
+    </g>
+
+    <!-- Lecis Orb (right) cleanly separated with subtle cream knockout stroke -->
+    <circle cx="125" cy="137" r="26" fill="#95D46E" stroke="#FCFCF3" stroke-width="4" />
+    <g clip-path="url(#lecis-orb-clip)">
+      <path d="M 96,148 Q 125,161 154,148 L 154,170 L 96,170 Z" fill="#2E7635" />
+      <path d="M 101,147 Q 125,158 149,147" fill="none" stroke="#F2D23C" stroke-width="4.5" stroke-linecap="round" />
+    </g>
+
+    <!-- Clean Minimal Cradling Base Arc uniting Gevi & Lecis onto the central stem -->
+    <path
+      d="M 69,163 Q 102,179 135,163"
+      fill="none"
+      stroke="#1F5829"
+      stroke-width="6.5"
+      stroke-linecap="round"
+    />
+  </g>
+
+  <!-- RIGHT: Clean Stacked Editorial Wordmark matching Serasa Surga alignment -->
+  <g id="gvub-wordmark" transform="translate(314, 72)">
+    <!-- Eyebrow label in video Terracotta (#AF3C08) -->
+    <text
+      x="3"
+      y="28"
+      font-family="'Plus Jakarta Sans', 'Inter', 'Nunito', 'Helvetica Neue', system-ui, sans-serif"
+      font-size="25"
+      font-weight="700"
+      letter-spacing="0.3"
+      fill="#AF3C08"
+    >Perumahan</text>
+
+    <!-- Main Bold Stacked Title aligned cleanly with house bottom floor -->
+    <text
+      x="0"
+      y="108"
+      font-family="'Plus Jakarta Sans', 'Inter', 'Helvetica Neue', 'Arial Rounded MT Bold', system-ui, sans-serif"
+      font-size="78"
+      font-weight="800"
+      letter-spacing="-1.5"
+      fill="#1F5829"
+    >GVUB</text>
+
+    <text
+      x="0"
+      y="179"
+      font-family="'Plus Jakarta Sans', 'Inter', 'Helvetica Neue', 'Arial Rounded MT Bold', system-ui, sans-serif"
+      font-size="78"
+      font-weight="800"
+      letter-spacing="-1"
+      fill="#1F5829"
+    >LCS</text>
+  </g>
+</svg>

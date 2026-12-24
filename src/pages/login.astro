@@ -1,0 +1,152 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+
+const { session } = Astro.locals;
+if (session.profile) {
+  return Astro.redirect(session.profile.role === 'admin' ? '/admin/rumah' : '/');
+}
+
+const errorMsg = Astro.url.searchParams.get('error') ?? '';
+const statusParam = Astro.url.searchParams.get('status') ?? '';
+const prefillNik = Astro.url.searchParams.get('nik') ?? '';
+---
+
+<BaseLayout title="Masuk" description="Masuk ke portal warga Perumahan GVUB LCS menggunakan Nomor KTP dan Password.">
+  <main id="main-content" class="min-h-screen flex flex-col justify-center px-4 py-8 sm:px-6">
+    <div class="w-full max-w-md mx-auto">
+      <div class="mb-6 flex justify-center">
+        <img
+          src="/images/gvub-lcs-logo.svg"
+          alt="Perumahan GVUB LCS"
+          width="240"
+          height="120"
+          fetchpriority="high"
+          class="w-56 sm:w-64 h-auto"
+        />
+      </div>
+
+      <section class="bg-white border border-brand-stone/70 rounded-card p-6 sm:p-7">
+        <h1 class="text-2xl font-extrabold text-brand-pine tracking-tight">
+          Masuk ke Portal Warga
+        </h1>
+        <p class="mt-1.5 text-sm text-brand-muted">
+          Gunakan Nomor KTP 16 angka dan password yang sudah Anda aktifkan.
+        </p>
+
+        {
+          !session.supabaseConfigured && (
+            <div role="alert" class="mt-4 p-3.5 rounded-control bg-amber-50 border border-amber-300 text-sm text-amber-950">
+              Koneksi Supabase belum terpasang di file .env server. Hubungi pengelola aplikasi.
+            </div>
+          )
+        }
+
+        {
+          statusParam === 'logout' && (
+            <div role="status" class="mt-4 p-3.5 rounded-control bg-brand-cream border border-brand-forest text-sm text-brand-pine">
+              Anda telah keluar dari akun.
+            </div>
+          )
+        }
+
+        {
+          statusParam === 'activated' && (
+            <div role="status" class="mt-4 p-3.5 rounded-control bg-brand-cream border border-brand-forest text-sm text-brand-pine">
+              Password berhasil dibuat. Silakan masuk dengan Nomor KTP dan password baru Anda.
+            </div>
+          )
+        }
+
+        {
+          errorMsg && (
+            <div role="alert" class="mt-4 p-3.5 rounded-control bg-red-50 border border-brand-alert text-sm text-brand-alert font-medium">
+              {errorMsg}
+            </div>
+          )
+        }
+
+        <form action="/api/auth/login" method="POST" class="mt-6 space-y-5">
+          <div>
+            <label for="login-nik" class="block text-sm font-bold text-brand-pine mb-1">
+              Nomor KTP (16 angka) <span aria-hidden="true" class="text-brand-terracotta">*</span>
+            </label>
+            <p id="login-nik-hint" class="text-xs text-brand-muted mb-1.5">
+              Masukkan 16 angka NIK tanpa spasi.
+            </p>
+            <input
+              id="login-nik"
+              name="nik"
+              type="text"
+              inputmode="numeric"
+              autocomplete="username"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              enterkeyhint="next"
+              pattern="[0-9]{16}"
+              maxlength="16"
+              required
+              value={prefillNik}
+              aria-describedby="login-nik-hint"
+              data-error="login-nik-error"
+              placeholder="Contoh: 3273010101900001"
+              class="w-full"
+            />
+            <p id="login-nik-error" class="field-error">
+              Nomor KTP harus terdiri dari tepat 16 angka.
+            </p>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between gap-2 mb-1">
+              <label for="login-password" class="block text-sm font-bold text-brand-pine">
+                Password <span aria-hidden="true" class="text-brand-terracotta">*</span>
+              </label>
+              <button
+                type="button"
+                data-password-toggle="login-password"
+                aria-pressed="false"
+                class="min-h-[44px] px-2.5 text-xs font-bold text-brand-ink underline underline-offset-2"
+              >
+                Tampilkan
+              </button>
+            </div>
+            <input
+              id="login-password"
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              enterkeyhint="done"
+              required
+              data-error="login-password-error"
+              class="w-full"
+            />
+            <p id="login-password-error" class="field-error">
+              Password wajib diisi.
+            </p>
+          </div>
+
+          <button
+            type="submit"
+            data-loading-text="Memeriksa akun..."
+            class="w-full min-h-[48px] px-4 py-3 rounded-control bg-brand-forest text-white font-bold text-base hover:bg-brand-ink active:bg-brand-pine"
+          >
+            Masuk
+          </button>
+        </form>
+
+        <div class="mt-6 pt-5 border-t border-brand-stone/50 text-sm text-brand-muted space-y-2">
+          <p>
+            Warga baru atau sudah disetujui Admin dan ingin buat password?
+          </p>
+          <a
+            href="/daftar"
+            class="inline-flex items-center justify-center w-full min-h-[46px] px-4 py-2.5 rounded-control border border-brand-forest text-brand-ink font-bold hover:bg-brand-cream"
+          >
+            Daftar atau Aktivasi Akun Warga
+          </a>
+        </div>
+      </section>
+    </div>
+  </main>
+</BaseLayout>

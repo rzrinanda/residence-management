@@ -1,0 +1,270 @@
+---
+import AppShell from '../layouts/AppShell.astro';
+import { createSupabaseServerClient } from '../lib/supabase';
+import { maskNik } from '../lib/domain';
+
+const { session } = Astro.locals;
+if (!session.profile) {
+  return Astro.redirect('/login');
+}
+
+const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
+const isAdmin = session.profile.role === 'admin';
+const welcome = Astro.url.searchParams.get('welcome') === '1';
+const notice = Astro.url.searchParams.get('notice') ?? '';
+const errorMsg = Astro.url.searchParams.get('error') ?? '';
+
+let pendingRegCount = 0;
+let pendingStatusReq: { id: string; target_status: string; reason: string; created_at: string } | null = null;
+let houseSummary = { total: 0, active: 0, inactive: 0 };
+
+if (supabase) {
+  if (isAdmin) {
+    const [{ count: regCount }, { count: statusReqCount }, { data: allHouses }] = await Promise.all([
+      supabase
+        .from('registration_requests')
+        .select('*', { count: 'exact', head: true })
+        .eq('status', 'pending_approval'),
+      supabase
+        .from('house_status_requests')
+        .select('*', { count: 'exact', head: true })
+        .eq('status', 'pending'),
+      supabase.from('houses').select('status'),
+    ]);
+
+    pendingRegCount = (regCount ?? 0) + (statusReqCount ?? 0);
+    if (allHouses) {
+      houseSummary.total = allHouses.length;
+      houseSummary.active = allHouses.filter((h) => h.status === 'active').length;
+      houseSummary.inactive = allHouses.filter((h) => h.status === 'inactive').length;
+    }
+  } else if (session.house) {
+    const { data: reqData } = await supabase
+      .from('house_status_requests')
+      .select('id, target_status, reason, created_at')
+      .eq('house_id', session.house.id)
+      .eq('status', 'pending')
+      .maybeSingle();
+    pendingStatusReq = reqData;
+  }
+}
+---
+
+<AppShell
+  title="Beranda"
+  currentPath="/"
+  profile={session.profile}
+  house={session.house}
+  pendingCount={pendingRegCount}
+>
+  <div class="space-y-6">
+    <header class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+      <div>
+        <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
+          Perumahan GVUB LCS
+        </p>
+        <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
+          Selamat datang, {session.profile.full_name || 'Warga GVUB LCS'}
+        </h1>
+      </div>
+      {
+        session.house && (
+          <div class="inline-flex items-center gap-2 self-start sm:self-auto px-3.5 py-2 rounded-control bg-white border border-brand-stone/70 text-sm">
+            <span class="text-brand-muted">Unit:</span>
+            <span class="font-extrabold text-brand-pine">{session.house.display_label}</span>
+          </div>
+        )
+      }
+    </header>
+
+    {
+      welcome && (
+        <div role="status" class="p-4 rounded-card bg-white border-2 border-brand-forest text-sm text-brand-pine">
+          <p class="font-bold">Akun berhasil diaktifkan.</p>
+          <p class="mt-1 text-brand-muted">
+            Untuk login berikutnya, gunakan Nomor KTP {maskNik(session.profile.nik)} dan password yang baru saja Anda buat.
+          </p>
+        </div>
+      )
+    }
+
+    {
+      notice && (
+        <div role="status" class="p-4 rounded-card bg-white border border-brand-forest text-sm text-brand-pine font-medium">
+          {notice}
+        </div>
+      )
+    }
+
+    {
+      errorMsg && (
+        <div role="alert" class="p-4 rounded-card bg-red-50 border border-brand-alert text-sm text-brand-alert font-medium">
+          {errorMsg}
+        </div>
+      )
+    }
+
+    {
+      isAdmin ? (
+        <section class="grid grid-cols-1 md:grid-cols-2 gap-5" aria-label="Ringkasan pengurus">
+          <article class="bg-white border border-brand-stone/70 rounded-card p-5">
+            <h2 class="text-lg font-bold text-brand-pine">Master Unit Rumah</h2>
+            <p class="mt-1 text-sm text-brand-muted">
+              Kelola sekitar 240 unit rumah, impor CSV, serta status aktif dan nonaktif rumah kosong.
+            </p>
+            <dl class="mt-4 grid grid-cols-3 gap-3 text-center">
+              <div class="p-3 rounded-control bg-brand-cream border border-brand-stone/40">
+                <dt class="text-xs font-semibold text-brand-muted">Total Unit</dt>
+                <dd class="text-xl font-extrabold text-brand-pine mt-0.5">{houseSummary.total}</dd>
+              </div>
+              <div class="p-3 rounded-control bg-brand-cream border border-brand-stone/40">
+                <dt class="text-xs font-semibold text-brand-muted">Aktif</dt>
+                <dd class="text-xl font-extrabold text-brand-forest mt-0.5">{houseSummary.active}</dd>
+              </div>
+              <div class="p-3 rounded-control bg-brand-cream border border-brand-stone/40">
+                <dt class="text-xs font-semibold text-brand-muted">Nonaktif</dt>
+                <dd class="text-xl font-extrabold text-brand-terracotta mt-0.5">{houseSummary.inactive}</dd>
+              </div>
+            </dl>
+            <a
+              href="/admin/rumah"
+              class="inline-flex items-center justify-center mt-5 min-h-[46px] px-4 py-2.5 rounded-control bg-brand-forest text-white font-bold text-sm hover:bg-brand-ink"
+            >
+              Buka Master Rumah
+            </a>
+          </article>
+
+          <article class="bg-white border border-brand-stone/70 rounded-card p-5 flex flex-col justify-between">
+            <div>
+              <h2 class="text-lg font-bold text-brand-pine">Antrean Persetujuan</h2>
+              <p class="mt-1 text-sm text-brand-muted">
+                Tinjau pengajuan pendaftaran NIK warga baru dan permintaan penonaktifan rumah kosong.
+              </p>
+              <p class="mt-4 text-3xl font-extrabold text-brand-terracotta">
+                {pendingRegCount}
+                <span class="text-sm font-semibold text-brand-muted ml-2">menunggu tinjauan</span>
+              </p>
+            </div>
+            <div class="mt-5">
+              <a
+                href="/admin/pendaftaran"
+                class="inline-flex items-center justify-center min-h-[46px] px-4 py-2.5 rounded-control border border-brand-forest text-brand-ink font-bold text-sm hover:bg-brand-cream"
+              >
+                Tinjau Persetujuan
+              </a>
+            </div>
+          </article>
+        </section>
+      ) : (
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <!-- Primary Resident Card: House Status & Vacant House Deactivation Request -->
+          <section class="lg:col-span-2 bg-white border border-brand-stone/70 rounded-card p-5 sm:p-6">
+            <h2 class="text-lg font-bold text-brand-pine">Status Hunian dan Iuran Unit Anda</h2>
+            {
+              session.house ? (
+                <div class="mt-4 space-y-4">
+                  <div class="flex flex-wrap items-center justify-between gap-3 p-4 rounded-control bg-brand-cream border border-brand-stone/60">
+                    <div>
+                      <p class="text-xs font-semibold text-brand-muted">Nomor Rumah</p>
+                      <p class="text-xl font-extrabold text-brand-pine">{session.house.display_label}</p>
+                    </div>
+                    <div>
+                      {session.house.status === 'active' ? (
+                        <span class="inline-flex items-center px-3 py-1 rounded-control bg-brand-forest text-white text-xs font-bold">
+                          Aktif (Masuk Tagihan Bulanan)
+                        </span>
+                      ) : (
+                        <span class="inline-flex items-center px-3 py-1 rounded-control bg-amber-100 text-amber-950 border border-amber-400 text-xs font-bold">
+                          Nonaktif (Rumah Kosong, Bebas Tagihan)
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div class="flex flex-wrap gap-2" aria-label="Komponen iuran bulanan">
+                    <span class="inline-flex items-center px-3 py-1 rounded-control bg-pillar-air text-white text-xs font-bold">
+                      Air
+                    </span>
+                    <span class="inline-flex items-center px-3 py-1 rounded-control bg-pillar-keamanan text-white text-xs font-bold">
+                      Keamanan
+                    </span>
+                    <span class="inline-flex items-center px-3 py-1 rounded-control bg-pillar-sampah text-white text-xs font-bold">
+                      Sampah
+                    </span>
+                  </div>
+
+                  {pendingStatusReq ? (
+                    <div role="status" class="p-4 rounded-control bg-amber-50 border border-amber-300 text-sm text-amber-950">
+                      <p class="font-bold">
+                        Pengajuan {pendingStatusReq.target_status === 'inactive' ? 'penonaktifan rumah kosong' : 'pengaktifan kembali rumah'} sedang menunggu persetujuan Admin.
+                      </p>
+                      <p class="mt-1">Alasan: {pendingStatusReq.reason}</p>
+                    </div>
+                  ) : (
+                    <form action="/api/house-status-request" method="POST" class="pt-3 border-t border-brand-stone/50 space-y-3">
+                      <input
+                        type="hidden"
+                        name="target_status"
+                        value={session.house.status === 'active' ? 'inactive' : 'active'}
+                      />
+                      <div>
+                        <label for="status-reason" class="block text-sm font-bold text-brand-pine mb-1">
+                          {session.house.status === 'active'
+                            ? 'Ajukan Penonaktifan Rumah Kosong'
+                            : 'Ajukan Pengaktifan Kembali Rumah'}
+                        </label>
+                        <p id="status-reason-hint" class="text-xs text-brand-muted mb-1.5">
+                          {session.house.status === 'active'
+                            ? 'Rumah kosong yang disetujui nonaktif oleh Admin tidak akan masuk tagihan iuran bulanan.'
+                            : 'Ajukan pengaktifan kembali apabila rumah sudah mulai dihuni.'}
+                        </p>
+                        <input
+                          id="status-reason"
+                          name="reason"
+                          type="text"
+                          required
+                          maxlength="250"
+                          aria-describedby="status-reason-hint"
+                          placeholder={
+                            session.house.status === 'active'
+                              ? 'Contoh: Rumah kosong mulai bulan depan karena pindah dinas'
+                              : 'Contoh: Rumah mulai dihuni kembali minggu ini'
+                          }
+                          class="w-full"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        data-loading-text="Mengirim pengajuan..."
+                        class="min-h-[46px] px-4 py-2.5 rounded-control border border-brand-forest text-brand-ink font-bold text-sm hover:bg-brand-cream"
+                      >
+                        {session.house.status === 'active'
+                          ? 'Kirim Pengajuan Nonaktif'
+                          : 'Kirim Pengajuan Aktifkan Kembali'}
+                      </button>
+                    </form>
+                  )}
+                </div>
+              ) : (
+                <p class="mt-3 text-sm text-brand-muted">
+                  Akun Anda belum tertaut dengan unit rumah. Hubungi Admin pengurus GVUB LCS.
+                </p>
+              )
+            }
+          </section>
+
+          <!-- Honest Sprint Progress Sidebar Card (no fabricated news or stats per R-17 & R-38) -->
+          <aside class="bg-brand-sky/70 border border-brand-skyDeep rounded-card p-5 space-y-3">
+            <h2 class="text-base font-bold text-brand-pine">Informasi Komplek</h2>
+            <p class="text-sm text-brand-ink">
+              Portal GVUB LCS sedang berjalan di Sprint 1 untuk fondasi akun warga dan master 240 unit rumah.
+            </p>
+            <p class="text-xs text-brand-muted">
+              Modul berita komplek, struktur pengurus, dokumen KTP dan KK, pembayaran rinci, serta peminjaman logistik akan aktif bertahap di Sprint 2 sampai 6.
+            </p>
+          </aside>
+        </div>
+      )
+    }
+  </div>
+</AppShell>

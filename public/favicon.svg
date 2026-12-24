@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 212 212" width="64" height="64">
+  <rect width="212" height="212" rx="36" fill="#FCFCF3" />
+  <g transform="translate(4, 4)">
+    <path d="M 16,96 L 94,22 Q 102,14 110,22 L 188,96 Q 194,102 194,111 L 194,174 Q 194,196 172,196 L 40,196" fill="none" stroke="#1F5829" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" />
+    <line x1="102" y1="194" x2="102" y2="167" stroke="#1F5829" stroke-width="13" stroke-linecap="round" />
+    <path d="M 75,107 L 54,100 A 24,24 0 0,1 66,85 Z" fill="#2DA254" />
+    <path d="M 79,106 L 69,84 A 24,24 0 0,1 89,84 Z" fill="#D93B2B" />
+    <path d="M 83,107 L 92,85 A 24,24 0 0,1 104,100 Z" fill="#F2BC1B" />
+    <path d="M 126,109 L 126,93" fill="none" stroke="#1F5829" stroke-width="5" stroke-linecap="round" />
+    <path d="M 125,95 C 118,84 106,85 103,94 C 111,100 120,100 125,95 Z" fill="#2DA254" />
+    <path d="M 127,95 C 133,82 147,81 151,91 C 143,100 133,100 127,95 Z" fill="#4CAC54" />
+    <circle cx="79" cy="137" r="26" fill="#4CAC54" />
+    <circle cx="125" cy="137" r="26" fill="#95D46E" stroke="#FCFCF3" stroke-width="4" />
+    <path d="M 69,163 Q 102,179 135,163" fill="none" stroke="#1F5829" stroke-width="7" stroke-linecap="round" />
+  </g>
+</svg>

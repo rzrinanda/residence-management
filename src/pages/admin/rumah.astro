@@ -1,0 +1,504 @@
+---
+import AppShell from '../../layouts/AppShell.astro';
+import { createSupabaseServerClient } from '../../lib/supabase';
+import { maskNik } from '../../lib/domain';
+
+const { session } = Astro.locals;
+if (!session.profile) {
+  return Astro.redirect('/login');
+}
+if (session.profile.role !== 'admin') {
+  return Astro.redirect('/');
+}
+
+const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
+const q = (Astro.url.searchParams.get('q') ?? '').trim();
+const statusFilter = Astro.url.searchParams.get('status') ?? 'all';
+const blockFilter = (Astro.url.searchParams.get('block') ?? '').trim().toUpperCase();
+const pageParam = Number.parseInt(Astro.url.searchParams.get('page') ?? '1', 10);
+const page = Number.isFinite(pageParam) && pageParam > 0 ? pageParam : 1;
+const pageSize = 30;
+const from = (page - 1) * pageSize;
+const to = from + pageSize - 1;
+
+const notice = Astro.url.searchParams.get('notice') ?? '';
+const errorMsg = Astro.url.searchParams.get('error') ?? '';
+
+interface HouseRow {
+  id: string;
+  block: string;
+  house_number: number;
+  display_label: string;
+  status: 'active' | 'inactive';
+  occupancy_type: 'owner' | 'tenant' | 'vacant';
+  head_of_household_id: string | null;
+  deactivated_reason: string;
+  profiles: { full_name: string; nik: string } | null;
+}
+
+let houses: HouseRow[] = [];
+let totalFiltered = 0;
+let summary = { total: 0, active: 0, inactive: 0, assigned: 0 };
+let blockOptions: string[] = [];
+let pendingCount = 0;
+
+if (supabase) {
+  let query = supabase
+    .from('houses')
+    .select(
+      'id, block, house_number, display_label, status, occupancy_type, head_of_household_id, deactivated_reason, profiles:head_of_household_id(full_name, nik)',
+      { count: 'exact' },
+    )
+    .order('block_prefix', { ascending: true })
+    .order('block_num', { ascending: true })
+    .order('house_number', { ascending: true })
+    .range(from, to);
+
+  if (statusFilter === 'active' || statusFilter === 'inactive') {
+    query = query.eq('status', statusFilter);
+  }
+  if (blockFilter) {
+    query = query.eq('block', blockFilter);
+  }
+  if (q) {
+    query = query.ilike('display_label', `%${q}%`);
+  }
+
+  const [housesRes, allSummaryRes, regPendingRes, statusPendingRes] = await Promise.all([
+    query,
+    supabase
+      .from('houses')
+      .select('block, status, head_of_household_id')
+      .order('block_prefix', { ascending: true })
+      .order('block_num', { ascending: true }),
+    supabase
+      .from('registration_requests')
+      .select('*', { count: 'exact', head: true })
+      .eq('status', 'pending_approval'),
+    supabase
+      .from('house_status_requests')
+      .select('*', { count: 'exact', head: true })
+      .eq('status', 'pending'),
+  ]);
+
+  if (housesRes.data) {
+    houses = housesRes.data as unknown as HouseRow[];
+    totalFiltered = housesRes.count ?? houses.length;
+  }
+
+  if (allSummaryRes.data) {
+    const blocks = new Set<string>();
+    summary.total = allSummaryRes.data.length;
+    for (const row of allSummaryRes.data) {
+      blocks.add(row.block as string);
+      if (row.status === 'active') summary.active += 1;
+      if (row.status === 'inactive') summary.inactive += 1;
+      if (row.head_of_household_id) summary.assigned += 1;
+    }
+    blockOptions = Array.from(blocks);
+  }
+
+  pendingCount = (regPendingRes.count ?? 0) + (statusPendingRes.count ?? 0);
+}
+
+const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize));
+const currentReturnQuery = new URLSearchParams(
+  Object.entries({ q, status: statusFilter, block: blockFilter, page: String(page) }).filter(
+    ([, val]) => val !== '' && val !== 'all' && val !== '1',
+  ),
+).toString();
+
+function pageHref(targetPage: number): string {
+  const qs = new URLSearchParams();
+  if (q) qs.set('q', q);
+  if (statusFilter !== 'all') qs.set('status', statusFilter);
+  if (blockFilter) qs.set('block', blockFilter);
+  if (targetPage > 1) qs.set('page', String(targetPage));
+  const str = qs.toString();
+  return str ? `/admin/rumah?${str}` : '/admin/rumah';
+}
+---
+
+<AppShell
+  title="Master Unit Rumah"
+  currentPath="/admin/rumah"
+  profile={session.profile}
+  house={session.house}
+  pendingCount={pendingCount}
+>
+  <div class="space-y-6">
+    <header class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+      <div>
+        <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
+          Panel Pengurus GVUB LCS
+        </p>
+        <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
+          Master Unit Rumah
+        </h1>
+        <p class="text-sm text-brand-muted mt-1">
+          Kelola sekitar 240 unit rumah. Unit berstatus Nonaktif otomatis dilewati saat pembuatan tagihan bulanan.
+        </p>
+      </div>
+      <div class="text-sm text-brand-muted bg-white border border-brand-stone/60 rounded-control px-3.5 py-2 self-start sm:self-auto">
+        <span class="font-bold text-brand-pine">{summary.total}</span> unit
+        &middot; <span class="font-bold text-brand-forest">{summary.active}</span> aktif
+        &middot; <span class="font-bold text-brand-terracotta">{summary.inactive}</span> nonaktif
+        &middot; <span class="font-bold text-brand-pine">{summary.assigned}</span> terisi KK
+      </div>
+    </header>
+
+    {
+      notice && (
+        <div role="status" class="p-4 rounded-card bg-white border border-brand-forest text-sm text-brand-pine font-medium">
+          {notice}
+        </div>
+      )
+    }
+
+    {
+      errorMsg && (
+        <div role="alert" class="p-4 rounded-card bg-red-50 border border-brand-alert text-sm text-brand-alert font-medium">
+          {errorMsg}
+        </div>
+      )
+    }
+
+    <!-- Filter & Search Bar -->
+    <search class="bg-white border border-brand-stone/70 rounded-card p-4">
+      <form action="/admin/rumah" method="GET" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+        <div class="lg:col-span-5">
+          <label for="search-house" class="block text-xs font-bold text-brand-pine mb-1">
+            Cari Nomor Rumah
+          </label>
+          <input
+            id="search-house"
+            name="q"
+            type="search"
+            value={q}
+            placeholder="Contoh: D1 No 2 atau B No 11"
+            class="w-full"
+          />
+        </div>
+
+        <div class="lg:col-span-3">
+          <label for="filter-status" class="block text-xs font-bold text-brand-pine mb-1">
+            Status Tagihan
+          </label>
+          <select id="filter-status" name="status" class="w-full">
+            <option value="all" selected={statusFilter === 'all'}>Semua Status</option>
+            <option value="active" selected={statusFilter === 'active'}>Aktif (Masuk Tagihan)</option>
+            <option value="inactive" selected={statusFilter === 'inactive'}>Nonaktif (Rumah Kosong)</option>
+          </select>
+        </div>
+
+        <div class="lg:col-span-2">
+          <label for="filter-block" class="block text-xs font-bold text-brand-pine mb-1">
+            Blok
+          </label>
+          <select id="filter-block" name="block" class="w-full">
+            <option value="">Semua Blok</option>
+            {blockOptions.map((blk) => (
+              <option value={blk} selected={blockFilter === blk}>
+                Blok {blk}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div class="lg:col-span-2 flex gap-2">
+          <button
+            type="submit"
+            class="flex-1 min-h-[48px] px-4 py-2 rounded-control bg-brand-forest text-white font-bold text-sm hover:bg-brand-ink"
+          >
+            Filter
+          </button>
+          {(q || statusFilter !== 'all' || blockFilter) && (
+            <a
+              href="/admin/rumah"
+              class="inline-flex items-center justify-center min-h-[48px] px-3 py-2 rounded-control border border-brand-stone text-brand-pine font-semibold text-sm hover:bg-brand-cream"
+            >
+              Reset
+            </a>
+          )}
+        </div>
+      </form>
+    </search>
+
+    <!-- Responsive Data Table (Sticky headers on desktop, stacked cards on mobile) -->
+    <section aria-labelledby="houses-table-heading">
+      <div class="flex items-center justify-between gap-2 mb-2.5">
+        <h2 id="houses-table-heading" class="text-base font-bold text-brand-pine">
+          Daftar Unit ({totalFiltered} hasil, halaman {page} dari {totalPages})
+        </h2>
+      </div>
+
+      {
+        houses.length === 0 ? (
+          <div class="bg-white border border-brand-stone/70 rounded-card p-6 text-center">
+            <p class="font-bold text-brand-pine">
+              {summary.total === 0
+                ? 'Belum ada unit rumah di master data.'
+                : 'Tidak ada unit rumah yang cocok dengan filter pencarian.'}
+            </p>
+            <p class="text-sm text-brand-muted mt-1">
+              {summary.total === 0
+                ? 'Gunakan formulir Tambah Unit atau Impor Massal CSV di bawah untuk memasukkan 240 unit rumah GVUB LCS.'
+                : 'Ubah kata kunci pencarian atau klik Reset untuk menampilkan seluruh unit.'}
+            </p>
+          </div>
+        ) : (
+          <div tabindex="0" role="region" aria-labelledby="houses-table-caption" class="table-wrapper">
+            <table class="gvub-table">
+              <caption id="houses-table-caption" class="visually-hidden">
+                Daftar unit rumah Perumahan GVUB LCS beserta status tagihan dan Kepala Keluarga
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Unit Rumah</th>
+                  <th scope="col">Status Tagihan</th>
+                  <th scope="col">Kepala Keluarga</th>
+                  <th scope="col">Aksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                {houses.map((item) => {
+                  const holder = item.profiles;
+                  return (
+                    <tr>
+                      <th scope="row" class="font-bold text-brand-pine whitespace-nowrap">
+                        {item.display_label}
+                      </th>
+                      <td data-label="Status">
+                        {item.status === 'active' ? (
+                          <span class="inline-flex items-center px-2.5 py-1 rounded-control bg-brand-forest text-white text-xs font-bold">
+                            Aktif
+                          </span>
+                        ) : (
+                          <div>
+                            <span class="inline-flex items-center px-2.5 py-1 rounded-control bg-amber-100 text-amber-950 border border-amber-400 text-xs font-bold">
+                              Nonaktif (Kosong)
+                            </span>
+                            {item.deactivated_reason && (
+                              <p class="text-xs text-brand-muted mt-1">{item.deactivated_reason}</p>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      <td data-label="Kepala Keluarga">
+                        {holder ? (
+                          <div>
+                            <p class="font-semibold text-brand-pine">{holder.full_name || 'Kepala Keluarga'}</p>
+                            <p class="text-xs text-brand-muted">NIK {maskNik(holder.nik)}</p>
+                          </div>
+                        ) : (
+                          <span class="text-sm text-brand-muted">Belum terdaftar</span>
+                        )}
+                      </td>
+                      <td class="cell-actions">
+                        <div class="flex flex-wrap items-center gap-2">
+                          <form action="/api/admin/houses" method="POST">
+                            <input type="hidden" name="action" value="toggle_status" />
+                            <input type="hidden" name="house_id" value={item.id} />
+                            <input
+                              type="hidden"
+                              name="next_status"
+                              value={item.status === 'active' ? 'inactive' : 'active'}
+                            />
+                            <input type="hidden" name="return_query" value={currentReturnQuery} />
+                            <button
+                              type="submit"
+                              class:list={[
+                                'min-h-[44px] px-3 py-1.5 rounded-control text-xs font-bold border',
+                                item.status === 'active'
+                                  ? 'border-brand-terracotta text-brand-terracotta bg-white hover:bg-amber-50'
+                                  : 'border-brand-forest text-brand-ink bg-brand-cream hover:bg-brand-forest hover:text-white',
+                              ]}
+                            >
+                              {item.status === 'active' ? 'Nonaktifkan' : 'Aktifkan'}
+                            </button>
+                          </form>
+
+                          {!item.head_of_household_id && (
+                            <form action="/api/admin/houses" method="POST">
+                              <input type="hidden" name="action" value="delete" />
+                              <input type="hidden" name="house_id" value={item.id} />
+                              <button
+                                type="submit"
+                                class="min-h-[44px] px-3 py-1.5 rounded-control text-xs font-semibold border border-brand-stone text-brand-muted hover:border-brand-alert hover:text-brand-alert bg-white"
+                              >
+                                Hapus
+                              </button>
+                            </form>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )
+      }
+
+      {
+        totalPages > 1 && (
+          <nav aria-label="Navigasi halaman daftar rumah" class="mt-4 flex items-center justify-between gap-3">
+            <a
+              href={page > 1 ? pageHref(page - 1) : undefined}
+              aria-disabled={page <= 1 ? 'true' : undefined}
+              class:list={[
+                'inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-control border text-sm font-bold',
+                page > 1
+                  ? 'bg-white border-brand-forest text-brand-ink hover:bg-brand-cream'
+                  : 'bg-brand-cream/60 border-brand-stone text-brand-muted pointer-events-none',
+              ]}
+            >
+              Sebelumnya
+            </a>
+            <span class="text-sm font-semibold text-brand-muted">
+              Halaman {page} dari {totalPages}
+            </span>
+            <a
+              href={page < totalPages ? pageHref(page + 1) : undefined}
+              aria-disabled={page >= totalPages ? 'true' : undefined}
+              class:list={[
+                'inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-control border text-sm font-bold',
+                page < totalPages
+                  ? 'bg-white border-brand-forest text-brand-ink hover:bg-brand-cream'
+                  : 'bg-brand-cream/60 border-brand-stone text-brand-muted pointer-events-none',
+              ]}
+            >
+              Berikutnya
+            </a>
+          </nav>
+        )
+      }
+    </section>
+
+    <!-- Add Single Unit & Bulk CSV Import (240+ houses) -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 pt-2">
+      <section class="bg-white border border-brand-stone/70 rounded-card p-5" aria-labelledby="add-house-heading">
+        <h2 id="add-house-heading" class="text-lg font-bold text-brand-pine">
+          Tambah 1 Unit Rumah
+        </h2>
+        <p class="text-sm text-brand-muted mt-1">
+          Format blok dan nomor sesuai penomoran GVUB LCS, contoh: D1 No 2, B No 11, atau F4 No 3.
+        </p>
+
+        <form action="/api/admin/houses" method="POST" class="mt-4 space-y-4">
+          <input type="hidden" name="action" value="create" />
+
+          <div>
+            <label for="new-house-code" class="block text-sm font-bold text-brand-pine mb-1">
+              Nomor Rumah <span aria-hidden="true" class="text-brand-terracotta">*</span>
+            </label>
+            <input
+              id="new-house-code"
+              name="house_code"
+              type="text"
+              required
+              placeholder="Contoh: D1 No 2"
+              class="w-full"
+            />
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label for="new-house-status" class="block text-sm font-bold text-brand-pine mb-1">
+                Status Awal
+              </label>
+              <select id="new-house-status" name="status" class="w-full">
+                <option value="active">Aktif (Masuk Tagihan)</option>
+                <option value="inactive">Nonaktif (Rumah Kosong)</option>
+              </select>
+            </div>
+            <div>
+              <label for="new-house-occupancy" class="block text-sm font-bold text-brand-pine mb-1">
+                Keterangan Hunian
+              </label>
+              <select id="new-house-occupancy" name="occupancy_type" class="w-full">
+                <option value="owner">Dihuni Pemilik</option>
+                <option value="tenant">Dikontrakkan</option>
+                <option value="vacant">Kosong</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label for="new-house-notes" class="block text-sm font-bold text-brand-pine mb-1">
+              Catatan Opsional
+            </label>
+            <input
+              id="new-house-notes"
+              name="notes"
+              type="text"
+              maxlength="200"
+              placeholder="Catatan tambahan jika ada"
+              class="w-full"
+            />
+          </div>
+
+          <button
+            type="submit"
+            data-loading-text="Menyimpan unit..."
+            class="min-h-[48px] px-5 py-2.5 rounded-control bg-brand-forest text-white font-bold text-sm hover:bg-brand-ink"
+          >
+            Simpan Unit Rumah
+          </button>
+        </form>
+      </section>
+
+      <section class="bg-white border border-brand-stone/70 rounded-card p-5" aria-labelledby="csv-import-heading">
+        <h2 id="csv-import-heading" class="text-lg font-bold text-brand-pine">
+          Impor Massal CSV (240+ Unit)
+        </h2>
+        <p class="text-sm text-brand-muted mt-1">
+          Unggah file CSV atau tempel daftar nomor rumah satu per baris. Unit yang sudah ada di database tidak akan tertimpa.
+        </p>
+
+        <form action="/api/admin/houses" method="POST" enctype="multipart/form-data" class="mt-4 space-y-4">
+          <input type="hidden" name="action" value="import_csv" />
+
+          <div>
+            <label for="csv-file" class="block text-sm font-bold text-brand-pine mb-1">
+              Pilih File CSV (opsional)
+            </label>
+            <input
+              id="csv-file"
+              name="csv_file"
+              type="file"
+              accept=".csv,text/csv,text/plain"
+              class="block w-full text-sm text-brand-pine file:mr-3 file:py-2.5 file:px-4 file:rounded-control file:border file:border-brand-forest file:bg-brand-cream file:text-brand-ink file:font-bold"
+            />
+          </div>
+
+          <div>
+            <label for="csv-text" class="block text-sm font-bold text-brand-pine mb-1">
+              Atau Tempel Daftar Nomor Rumah
+            </label>
+            <p id="csv-hint" class="text-xs text-brand-muted mb-1.5">
+              Bisa satu kolom (D1 No 2) atau format CSV: nomor_rumah,status,hunian.
+            </p>
+            <textarea
+              id="csv-text"
+              name="csv_text"
+              rows="5"
+              aria-describedby="csv-hint"
+              placeholder={"D1 No 2,aktif,pemilik\nD2 No 6,aktif,pemilik\nB No 11,nonaktif,kosong\nB1 No 5\nF4 No 3"}
+              class="w-full"
+            ></textarea>
+          </div>
+
+          <button
+            type="submit"
+            data-loading-text="Mengimpor unit..."
+            class="min-h-[48px] px-5 py-2.5 rounded-control border border-brand-forest bg-brand-cream text-brand-ink font-bold text-sm hover:bg-brand-forest hover:text-white"
+          >
+            Impor Daftar Unit
+          </button>
+        </form>
+      </section>
+    </div>
+  </div>
+</AppShell>

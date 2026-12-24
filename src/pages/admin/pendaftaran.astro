@@ -1,0 +1,367 @@
+---
+import AppShell from '../../layouts/AppShell.astro';
+import { createSupabaseServerClient } from '../../lib/supabase';
+import { maskNik } from '../../lib/domain';
+
+const { session } = Astro.locals;
+if (!session.profile) {
+  return Astro.redirect('/login');
+}
+if (session.profile.role !== 'admin') {
+  return Astro.redirect('/');
+}
+
+const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
+const notice = Astro.url.searchParams.get('notice') ?? '';
+const errorMsg = Astro.url.searchParams.get('error') ?? '';
+
+interface RegRequestRow {
+  id: string;
+  nik: string;
+  applicant_name: string;
+  status: 'pending_approval' | 'approved_awaiting_password' | 'active' | 'rejected';
+  rejection_reason: string;
+  created_at: string;
+  approved_at: string | null;
+  activated_at: string | null;
+  houses: { display_label: string } | null;
+}
+
+interface HouseStatusReqRow {
+  id: string;
+  target_status: 'inactive' | 'active';
+  reason: string;
+  status: 'pending' | 'approved' | 'rejected';
+  created_at: string;
+  houses: { display_label: string } | null;
+  profiles: { full_name: string; nik: string } | null;
+}
+
+let pendingRegs: RegRequestRow[] = [];
+let awaitingPasswordRegs: RegRequestRow[] = [];
+let activeRegs: RegRequestRow[] = [];
+let pendingHouseReqs: HouseStatusReqRow[] = [];
+
+if (supabase) {
+  const [regsRes, houseReqsRes] = await Promise.all([
+    supabase
+      .from('registration_requests')
+      .select(
+        'id, nik, applicant_name, status, rejection_reason, created_at, approved_at, activated_at, houses:house_id(display_label)',
+      )
+      .in('status', ['pending_approval', 'approved_awaiting_password', 'active'])
+      .order('created_at', { ascending: false })
+      .limit(150),
+    supabase
+      .from('house_status_requests')
+      .select(
+        'id, target_status, reason, status, created_at, houses:house_id(display_label), profiles:requested_by(full_name, nik)',
+      )
+      .eq('status', 'pending')
+      .order('created_at', { ascending: false })
+      .limit(50),
+  ]);
+
+  if (regsRes.data) {
+    const all = regsRes.data as unknown as RegRequestRow[];
+    pendingRegs = all.filter((r) => r.status === 'pending_approval');
+    awaitingPasswordRegs = all.filter((r) => r.status === 'approved_awaiting_password');
+    activeRegs = all.filter((r) => r.status === 'active');
+  }
+
+  if (houseReqsRes.data) {
+    pendingHouseReqs = houseReqsRes.data as unknown as HouseStatusReqRow[];
+  }
+}
+
+const totalPending = pendingRegs.length + pendingHouseReqs.length;
+const dateFmt = new Intl.DateTimeFormat('id-ID', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+});
+---
+
+<AppShell
+  title="Persetujuan Warga"
+  currentPath="/admin/pendaftaran"
+  profile={session.profile}
+  house={session.house}
+  pendingCount={totalPending}
+>
+  <div class="space-y-7">
+    <header>
+      <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
+        Panel Pengurus GVUB LCS
+      </p>
+      <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
+        Persetujuan Pendaftaran dan Status Rumah
+      </h1>
+      <p class="text-sm text-brand-muted mt-1">
+        Setujui pengajuan Nomor KTP warga baru agar kolom buat password muncul di layar mereka, serta tinjau pengajuan rumah kosong.
+      </p>
+    </header>
+
+    {
+      notice && (
+        <div role="status" class="p-4 rounded-card bg-white border border-brand-forest text-sm text-brand-pine font-medium">
+          {notice}
+        </div>
+      )
+    }
+
+    {
+      errorMsg && (
+        <div role="alert" class="p-4 rounded-card bg-red-50 border border-brand-alert text-sm text-brand-alert font-medium">
+          {errorMsg}
+        </div>
+      )
+    }
+
+    <!-- Queue 1: Pending Resident NIK Registrations -->
+    <section aria-labelledby="pending-reg-heading" class="space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h2 id="pending-reg-heading" class="text-lg font-bold text-brand-pine">
+          1. Antrean Pendaftaran Warga Baru ({pendingRegs.length})
+        </h2>
+      </div>
+
+      {
+        pendingRegs.length === 0 ? (
+          <div class="bg-white border border-brand-stone/70 rounded-card p-5 text-sm text-brand-muted">
+            Tidak ada pendaftaran warga baru yang menunggu persetujuan saat ini.
+          </div>
+        ) : (
+          <div class="space-y-3">
+            {pendingRegs.map((req) => (
+              <article class="bg-white border border-brand-stone/70 rounded-card p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                <div class="space-y-1">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-base font-extrabold text-brand-pine">
+                      {req.houses?.display_label ?? 'Unit tidak ditemukan'}
+                    </span>
+                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-control bg-amber-100 text-amber-950 border border-amber-400 text-xs font-bold">
+                      Menunggu Approval
+                    </span>
+                  </div>
+                  <p class="text-sm text-brand-pine font-medium">
+                    Nomor KTP: {req.nik}
+                  </p>
+                  <p class="text-xs text-brand-muted">
+                    Diajukan {dateFmt.format(new Date(req.created_at))}
+                  </p>
+                </div>
+
+                <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  <form action="/api/admin/registrations" method="POST">
+                    <input type="hidden" name="action" value="approve" />
+                    <input type="hidden" name="request_id" value={req.id} />
+                    <button
+                      type="submit"
+                      data-loading-text="Menyetujui..."
+                      class="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-control bg-brand-forest text-white text-sm font-bold hover:bg-brand-ink"
+                    >
+                      Setujui Pendaftaran
+                    </button>
+                  </form>
+
+                  <form action="/api/admin/registrations" method="POST" class="flex gap-2">
+                    <input type="hidden" name="action" value="reject" />
+                    <input type="hidden" name="request_id" value={req.id} />
+                    <label for={`reject-${req.id}`} class="visually-hidden">
+                      Alasan penolakan
+                    </label>
+                    <input
+                      id={`reject-${req.id}`}
+                      name="rejection_reason"
+                      type="text"
+                      placeholder="Alasan tolak (opsional)"
+                      class="w-full sm:w-44 text-sm"
+                    />
+                    <button
+                      type="submit"
+                      class="min-h-[44px] px-3.5 py-2 rounded-control border border-brand-alert text-brand-alert bg-white text-sm font-bold hover:bg-red-50"
+                    >
+                      Tolak
+                    </button>
+                  </form>
+                </div>
+              </article>
+            ))}
+          </div>
+        )
+      }
+    </section>
+
+    <!-- Queue 2: Resident Vacant House Deactivation / Reactivation Requests -->
+    <section aria-labelledby="house-req-heading" class="space-y-3">
+      <h2 id="house-req-heading" class="text-lg font-bold text-brand-pine">
+        2. Pengajuan Status Rumah Kosong dari Warga ({pendingHouseReqs.length})
+      </h2>
+
+      {
+        pendingHouseReqs.length === 0 ? (
+          <div class="bg-white border border-brand-stone/70 rounded-card p-5 text-sm text-brand-muted">
+            Tidak ada pengajuan penonaktifan atau pengaktifan kembali rumah dari warga.
+          </div>
+        ) : (
+          <div class="space-y-3">
+            {pendingHouseReqs.map((hreq) => (
+              <article class="bg-white border border-brand-stone/70 rounded-card p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                <div class="space-y-1">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-base font-extrabold text-brand-pine">
+                      {hreq.houses?.display_label ?? 'Unit rumah'}
+                    </span>
+                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-control bg-brand-sky text-brand-pine border border-pillar-air text-xs font-bold">
+                      {hreq.target_status === 'inactive' ? 'Ajukan Nonaktif (Kosong)' : 'Ajukan Aktifkan Kembali'}
+                    </span>
+                  </div>
+                  <p class="text-sm text-brand-pine">
+                    Pemohon: {hreq.profiles?.full_name || 'Kepala Keluarga'} ({hreq.profiles ? maskNik(hreq.profiles.nik) : '-'})
+                  </p>
+                  <p class="text-sm text-brand-muted">Alasan: {hreq.reason}</p>
+                </div>
+
+                <div class="flex flex-wrap gap-2">
+                  <form action="/api/admin/house-status-requests" method="POST">
+                    <input type="hidden" name="status_request_id" value={hreq.id} />
+                    <input type="hidden" name="decision" value="approved" />
+                    <button
+                      type="submit"
+                      class="min-h-[44px] px-4 py-2 rounded-control bg-brand-forest text-white text-sm font-bold hover:bg-brand-ink"
+                    >
+                      Setujui
+                    </button>
+                  </form>
+                  <form action="/api/admin/house-status-requests" method="POST">
+                    <input type="hidden" name="status_request_id" value={hreq.id} />
+                    <input type="hidden" name="decision" value="rejected" />
+                    <button
+                      type="submit"
+                      class="min-h-[44px] px-4 py-2 rounded-control border border-brand-alert text-brand-alert bg-white text-sm font-bold hover:bg-red-50"
+                    >
+                      Tolak
+                    </button>
+                  </form>
+                </div>
+              </article>
+            ))}
+          </div>
+        )
+      }
+    </section>
+
+    <!-- Approved Awaiting Password Setup -->
+    <section aria-labelledby="awaiting-pw-heading" class="space-y-3">
+      <h2 id="awaiting-pw-heading" class="text-lg font-bold text-brand-pine">
+        3. Sudah Disetujui, Menunggu Warga Buat Password ({awaitingPasswordRegs.length})
+      </h2>
+
+      {
+        awaitingPasswordRegs.length === 0 ? (
+          <div class="bg-white border border-brand-stone/70 rounded-card p-5 text-sm text-brand-muted">
+            Belum ada warga dalam tahap menunggu pembuatan password.
+          </div>
+        ) : (
+          <div tabindex="0" role="region" aria-labelledby="awaiting-pw-caption" class="table-wrapper">
+            <table class="gvub-table">
+              <caption id="awaiting-pw-caption" class="visually-hidden">
+                Daftar warga yang sudah disetujui dan menunggu pengaturan password
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Unit Rumah</th>
+                  <th scope="col">Nomor KTP</th>
+                  <th scope="col">Disetujui</th>
+                  <th scope="col">Aksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                {awaitingPasswordRegs.map((req) => (
+                  <tr>
+                    <th scope="row" class="font-bold text-brand-pine">
+                      {req.houses?.display_label ?? '-'}
+                    </th>
+                    <td data-label="Nomor KTP">{maskNik(req.nik)}</td>
+                    <td data-label="Disetujui">
+                      {req.approved_at ? dateFmt.format(new Date(req.approved_at)) : '-'}
+                    </td>
+                    <td class="cell-actions">
+                      <form action="/api/admin/registrations" method="POST">
+                        <input type="hidden" name="action" value="reject" />
+                        <input type="hidden" name="request_id" value={req.id} />
+                        <input type="hidden" name="rejection_reason" value="Dibatalkan oleh Admin sebelum aktivasi." />
+                        <button
+                          type="submit"
+                          class="min-h-[44px] px-3 py-1.5 rounded-control border border-brand-stone text-brand-muted hover:border-brand-alert hover:text-brand-alert text-xs font-bold bg-white"
+                        >
+                          Batalkan
+                        </button>
+                      </form>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
+      }
+    </section>
+
+    <!-- Active Resident Accounts (Admin Password Reset Trigger) -->
+    <section aria-labelledby="active-accounts-heading" class="space-y-3">
+      <h2 id="active-accounts-heading" class="text-lg font-bold text-brand-pine">
+        4. Akun Warga Aktif ({activeRegs.length})
+      </h2>
+
+      {
+        activeRegs.length === 0 ? (
+          <div class="bg-white border border-brand-stone/70 rounded-card p-5 text-sm text-brand-muted">
+            Belum ada akun warga yang menyelesaikan aktivasi password.
+          </div>
+        ) : (
+          <div tabindex="0" role="region" aria-labelledby="active-accounts-caption" class="table-wrapper">
+            <table class="gvub-table">
+              <caption id="active-accounts-caption" class="visually-hidden">
+                Daftar akun warga aktif beserta tombol reset password
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Unit Rumah</th>
+                  <th scope="col">Nomor KTP</th>
+                  <th scope="col">Aktif Sejak</th>
+                  <th scope="col">Bantuan Login</th>
+                </tr>
+              </thead>
+              <tbody>
+                {activeRegs.map((req) => (
+                  <tr>
+                    <th scope="row" class="font-bold text-brand-pine">
+                      {req.houses?.display_label ?? '-'}
+                    </th>
+                    <td data-label="Nomor KTP">{maskNik(req.nik)}</td>
+                    <td data-label="Aktif Sejak">
+                      {req.activated_at ? dateFmt.format(new Date(req.activated_at)) : '-'}
+                    </td>
+                    <td class="cell-actions">
+                      <form action="/api/admin/registrations" method="POST">
+                        <input type="hidden" name="action" value="reset_password" />
+                        <input type="hidden" name="request_id" value={req.id} />
+                        <button
+                          type="submit"
+                          class="min-h-[44px] px-3 py-1.5 rounded-control border border-brand-forest text-brand-ink bg-brand-cream hover:bg-brand-forest hover:text-white text-xs font-bold"
+                        >
+                          Buka Reset Password
+                        </button>
+                      </form>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
+      }
+    </section>
+  </div>
+</AppShell>
