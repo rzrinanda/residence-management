@@ -1,10 +1,11 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
+import { parseHouseCode } from '../lib/domain';
 import { createSupabaseAdminClient } from '../lib/supabase';
 
 const { session } = Astro.locals;
-if (session.profile) {
-  return Astro.redirect(session.profile.role === 'admin' ? '/admin/rumah' : '/');
+if (session.profile && session.profile.role === 'user') {
+  return Astro.redirect('/');
 }
 
 const statusParam = Astro.url.searchParams.get('status') ?? '';
@@ -34,11 +35,21 @@ let showPasswordStep = false;
 let verifiedHouseLabel = houseParam;
 
 if (stepParam === 'password' && nikParam && houseParam && admin) {
-  const { data: houseRow } = await admin
-    .from('houses')
-    .select('id, display_label')
-    .eq('display_label', houseParam)
-    .maybeSingle();
+  const parsedHouse = parseHouseCode(houseParam);
+  const houseQuery = parsedHouse
+    ? admin
+        .from('houses')
+        .select('id, display_label')
+        .eq('block', parsedHouse.block)
+        .eq('house_number', parsedHouse.houseNumber)
+        .maybeSingle()
+    : admin
+        .from('houses')
+        .select('id, display_label')
+        .eq('display_label', houseParam)
+        .maybeSingle();
+
+  const { data: houseRow } = await houseQuery;
 
   if (houseRow) {
     const { data: regRow } = await admin
