@@ -99,6 +99,16 @@
       scroll-behavior: auto !important;
     }
   }
+
+  dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog::backdrop {
+    background-color: rgba(20, 52, 27, 0.72);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
 }
 
 .visually-hidden {

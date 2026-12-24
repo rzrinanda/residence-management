@@ -193,14 +193,16 @@ const periodLabel = formatBillingPeriod(year, month);
                     Pengirim: {pay.sender_name || '-'} &middot; Tanggal transfer: {pay.transfer_date}
                   </p>
                   <div class="pt-1">
-                    <a
-                      href={`/api/payments/proof/${pay.id}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="inline-flex items-center min-h-[40px] px-3 py-1 rounded-control border border-brand-forest bg-brand-cream text-brand-ink text-xs font-bold"
+                    <button
+                      type="button"
+                      data-proof-trigger
+                      data-proof-url={`/api/payments/proof/${pay.id}`}
+                      data-proof-title={`Bukti Transfer ${pay.houses?.display_label ?? 'Unit'}`}
+                      data-proof-meta={`${formatRupiah(pay.amount_paid)} · Pengirim: ${pay.sender_name || '-'} · ${pay.transfer_date}`}
+                      class="inline-flex items-center min-h-[44px] px-3 py-1.5 rounded-control border border-brand-forest bg-brand-cream text-brand-ink text-xs font-bold hover:bg-brand-forest hover:text-white"
                     >
                       Lihat Bukti Transfer
-                    </a>
+                    </button>
                   </div>
                 </div>
 
@@ -518,4 +520,114 @@ const periodLabel = formatBillingPeriod(year, month);
       }
     </section>
   </div>
+
+  <!-- Light-dismiss popup modal for inspecting payment transfer proofs without leaving the page -->
+  <dialog
+    id="proof-dialog"
+    {...({ closedby: 'any' } as Record<string, string>)}
+    aria-labelledby="proof-dialog-title"
+    class="p-0 m-auto w-[calc(100%-2rem)] max-w-lg rounded-card border border-brand-stone bg-white shadow-2xl"
+  >
+    <div class="p-4 sm:p-5 space-y-3">
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <h2 id="proof-dialog-title" class="text-base font-extrabold text-brand-pine">
+            Bukti Transfer
+          </h2>
+          <p id="proof-dialog-meta" class="text-xs text-brand-muted mt-0.5"></p>
+        </div>
+        <form method="dialog" class="shrink-0">
+          <button
+            type="submit"
+            class="inline-flex items-center justify-center min-h-[44px] px-3.5 py-1.5 rounded-control border border-brand-stone bg-brand-cream text-xs font-bold text-brand-pine hover:border-brand-forest"
+          >
+            Tutup
+          </button>
+        </form>
+      </div>
+
+      <div class="relative rounded-control bg-brand-cream/80 border border-brand-stone/50 min-h-[220px] flex items-center justify-center overflow-hidden">
+        <p id="proof-dialog-status" class="text-xs font-semibold text-brand-muted px-4 py-8 text-center">
+          Memuat bukti transfer...
+        </p>
+        <img
+          id="proof-dialog-img"
+          alt="Pratinjau bukti transfer warga"
+          class="hidden w-full max-h-[70vh] object-contain"
+        />
+      </div>
+
+      <p class="text-[11px] text-brand-muted text-center">
+        Klik di luar kotak atau tekan Esc untuk menutup.
+      </p>
+    </div>
+  </dialog>
+
+  <script is:inline>
+    (function () {
+      var dialog = document.getElementById('proof-dialog');
+      var titleEl = document.getElementById('proof-dialog-title');
+      var metaEl = document.getElementById('proof-dialog-meta');
+      var statusEl = document.getElementById('proof-dialog-status');
+      var imgEl = document.getElementById('proof-dialog-img');
+      if (!dialog || !imgEl || !statusEl) return;
+
+      var triggers = document.querySelectorAll('[data-proof-trigger]');
+      for (var i = 0; i < triggers.length; i++) {
+        triggers[i].addEventListener('click', function () {
+          var url = this.getAttribute('data-proof-url') || '';
+          var title = this.getAttribute('data-proof-title') || 'Bukti Transfer';
+          var meta = this.getAttribute('data-proof-meta') || '';
+          if (!url) return;
+
+          if (typeof dialog.showModal !== 'function') {
+            window.open(url, '_blank', 'noopener,noreferrer');
+            return;
+          }
+
+          if (titleEl) titleEl.textContent = title;
+          if (metaEl) metaEl.textContent = meta;
+          statusEl.textContent = 'Memuat bukti transfer...';
+          statusEl.classList.remove('hidden');
+          imgEl.classList.add('hidden');
+          imgEl.src = url;
+          dialog.showModal();
+        });
+      }
+
+      imgEl.addEventListener('load', function () {
+        if (!imgEl.getAttribute('src')) return;
+        statusEl.classList.add('hidden');
+        imgEl.classList.remove('hidden');
+      });
+
+      imgEl.addEventListener('error', function () {
+        if (!imgEl.getAttribute('src')) return;
+        imgEl.classList.add('hidden');
+        statusEl.textContent = 'Bukti transfer tidak dapat dimuat. Silakan coba lagi.';
+        statusEl.classList.remove('hidden');
+      });
+
+      dialog.addEventListener('close', function () {
+        imgEl.removeAttribute('src');
+        imgEl.classList.add('hidden');
+        statusEl.classList.remove('hidden');
+      });
+
+      // Mandatory fallback for browsers without native closedby="any" support (e.g. Safari)
+      if (typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
+        dialog.addEventListener('click', function (event) {
+          if (event.target !== dialog) return;
+          var rect = dialog.getBoundingClientRect();
+          var isDialogContent =
+            rect.top <= event.clientY &&
+            event.clientY <= rect.top + rect.height &&
+            rect.left <= event.clientX &&
+            event.clientX <= rect.left + rect.width;
+          if (isDialogContent) return;
+          dialog.close();
+        });
+      }
+    })();
+  </script>
 </AppShell>
