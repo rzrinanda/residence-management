@@ -21,6 +21,7 @@ interface AnnouncementItem {
   body: string;
   category: 'pengumuman' | 'berita' | 'kegiatan' | 'penting';
   image_url: string | null;
+  video_url: string | null;
   is_pinned: boolean;
   created_at: string;
 }
@@ -35,7 +36,7 @@ if (supabase) {
   const [annRes, settingsRes] = await Promise.all([
     supabase
       .from('announcements')
-      .select('id, title, body, category, image_url, is_pinned, created_at')
+      .select('id, title, body, category, image_url, video_url, is_pinned, created_at')
       .eq('is_published', true)
       .order('is_pinned', { ascending: false })
       .order('created_at', { ascending: false })
@@ -201,6 +202,20 @@ const dateFmt = new Intl.DateTimeFormat('id-ID', {
                       loading="lazy"
                       class="w-full max-h-72 object-cover rounded-control border border-brand-stone/50"
                     />
+                  )}
+
+                  {item.video_url && (
+                    <video
+                      src={item.video_url}
+                      controls
+                      preload="metadata"
+                      playsinline
+                      width="720"
+                      height="405"
+                      class="w-full max-h-96 rounded-control border border-brand-stone/50 bg-black"
+                    >
+                      Browser Anda belum mendukung pemutar video HTML5.
+                    </video>
                   )}
 
                   <p class="text-sm text-brand-ink whitespace-pre-line">{item.body}</p>

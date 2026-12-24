@@ -21,6 +21,7 @@ interface AnnouncementRow {
   body: string;
   category: 'pengumuman' | 'berita' | 'kegiatan' | 'penting';
   image_url: string | null;
+  video_url: string | null;
   is_pinned: boolean;
   is_published: boolean;
   created_at: string;
@@ -34,7 +35,7 @@ if (supabase) {
   const [annRes, settingsRes, regPendingRes, statusPendingRes] = await Promise.all([
     supabase
       .from('announcements')
-      .select('id, title, body, category, image_url, is_pinned, is_published, created_at')
+      .select('id, title, body, category, image_url, video_url, is_pinned, is_published, created_at')
       .order('is_pinned', { ascending: false })
       .order('created_at', { ascending: false })
       .limit(50),
@@ -150,6 +151,19 @@ const dateFmt = new Intl.DateTimeFormat('id-ID', {
                 class="block w-full text-sm text-brand-pine file:mr-3 file:py-2 file:px-3 file:rounded-control file:border file:border-brand-forest file:bg-brand-cream file:text-brand-ink file:font-bold"
               />
             </div>
+          </div>
+
+          <div>
+            <label for="news-video" class="block text-sm font-bold text-brand-pine mb-1">
+              Video Lampiran (opsional, MP4 atau WebM, maks 20 MB)
+            </label>
+            <input
+              id="news-video"
+              name="video_file"
+              type="file"
+              accept="video/mp4,video/webm"
+              class="block w-full text-sm text-brand-pine file:mr-3 file:py-2 file:px-3 file:rounded-control file:border file:border-brand-forest file:bg-brand-cream file:text-brand-ink file:font-bold"
+            />
           </div>
 
           <div>
@@ -304,6 +318,11 @@ const dateFmt = new Intl.DateTimeFormat('id-ID', {
                     {item.is_pinned && (
                       <span class="inline-flex items-center px-2.5 py-0.5 rounded-control bg-brand-terracotta text-white text-xs font-bold">
                         Tersemat
+                      </span>
+                    )}
+                    {item.video_url && (
+                      <span class="inline-flex items-center px-2.5 py-0.5 rounded-control bg-pillar-air text-white text-xs font-bold">
+                        Video
                       </span>
                     )}
                     {!item.is_published && (

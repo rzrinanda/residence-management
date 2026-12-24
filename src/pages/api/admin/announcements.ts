@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { isSameOriginPost } from '../../../lib/domain';
-import { uploadPublicMediaImage } from '../../../lib/media';
+import { uploadPublicMediaImage, uploadPublicMediaVideo } from '../../../lib/media';
 import { createSupabaseServerClient } from '../../../lib/supabase';
 
 function redirectBerita(params: Record<string, string>): Response {
@@ -54,11 +54,22 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
       imageUrl = uploaded.url;
     }
 
+    let videoUrl: string | null = null;
+    const videoFile = form.get('video_file');
+    if (videoFile instanceof File && videoFile.size > 0) {
+      const uploadedVid = await uploadPublicMediaVideo(supabase, videoFile, 'announcements');
+      if (uploadedVid.error) {
+        return redirectBerita({ error: uploadedVid.error });
+      }
+      videoUrl = uploadedVid.url;
+    }
+
     const { error } = await supabase.from('announcements').insert({
       title,
       body,
       category,
       image_url: imageUrl,
+      video_url: videoUrl,
       is_pinned,
       is_published,
       author_id: locals.session.profile.id,
