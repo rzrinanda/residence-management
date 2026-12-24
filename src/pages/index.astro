@@ -1,6 +1,8 @@
 ---
 import AppShell from '../layouts/AppShell.astro';
+import ProfileCompletenessCard from '../components/ProfileCompletenessCard.astro';
 import { formatBillingPeriod, formatRupiah } from '../lib/billing';
+import { evaluateProfileCompleteness, type ProfileCompletenessResult } from '../lib/profile-completeness';
 import { createSupabaseAdminClient, createSupabaseServerClient } from '../lib/supabase';
 import { maskNik } from '../lib/domain';
 import type { EmergencyContact } from './api/admin/emergency-contacts';
@@ -35,6 +37,7 @@ let emergencyContacts: EmergencyContact[] = [];
 let arrearsMode: 'private_only' | 'all_residents' = 'private_only';
 let ownUnpaidBills: Array<{ billing_year: number; billing_month: number; total_amount: number }> = [];
 let publicArrearsUnits: Array<{ displayLabel: string; count: number; total: number }> = [];
+let residentCompleteness: ProfileCompletenessResult | null = null;
 
 if (supabase) {
   const [annRes, settingsRes] = await Promise.all([
@@ -123,13 +126,25 @@ if (supabase) {
       houseSummary.inactive = allHouses.filter((h) => h.status === 'inactive').length;
     }
   } else if (session.house) {
-    const { data: reqData } = await supabase
-      .from('house_status_requests')
-      .select('id, target_status, reason, created_at')
-      .eq('house_id', session.house.id)
-      .eq('status', 'pending')
-      .maybeSingle();
+    const [{ data: reqData }, { data: docRows }] = await Promise.all([
+      supabase
+        .from('house_status_requests')
+        .select('id, target_status, reason, created_at')
+        .eq('house_id', session.house.id)
+        .eq('status', 'pending')
+        .maybeSingle(),
+      supabase
+        .from('resident_documents')
+        .select('doc_type, verification_status')
+        .eq('house_id', session.house.id),
+    ]);
     pendingStatusReq = reqData;
+    residentCompleteness = evaluateProfileCompleteness({
+      fullName: session.profile.full_name,
+      phone: session.profile.phone,
+      kkNumber: session.profile.kk_number,
+      documents: (docRows ?? []) as Array<{ doc_type: string; verification_status: string }>,
+    });
   }
 }
 
@@ -338,8 +353,14 @@ const dateFmt = new Intl.DateTimeFormat('id-ID', {
         }
       </section>
 
-      <!-- Right Utility Column: Emergency Contacts + House/Admin Summary -->
+      <!-- Right Utility Column: Completeness + Emergency Contacts + House/Admin Summary -->
       <div class="lg:col-span-4 space-y-5">
+        {
+          !isAdmin && residentCompleteness && !residentCompleteness.isComplete && (
+            <ProfileCompletenessCard completeness={residentCompleteness} compact={true} />
+          )
+        }
+
         <!-- Emergency Contacts Widget -->
         <section class="bg-white border border-brand-stone/70 rounded-card p-5 space-y-3" aria-labelledby="home-emergency-heading">
           <div class="flex items-center justify-between gap-2">

@@ -1,5 +1,7 @@
 ---
 import AppShell from '../layouts/AppShell.astro';
+import ProfileCompletenessCard from '../components/ProfileCompletenessCard.astro';
+import { evaluateProfileCompleteness } from '../lib/profile-completeness';
 import { createSupabaseServerClient } from '../lib/supabase';
 
 const { session } = Astro.locals;
@@ -52,6 +54,12 @@ if (supabase && session.house) {
 }
 
 const docMap = new Map(docs.map((d) => [d.doc_type, d]));
+const completeness = evaluateProfileCompleteness({
+  fullName: session.profile.full_name,
+  phone: session.profile.phone,
+  kkNumber: session.profile.kk_number,
+  documents: docs,
+});
 const relationLabels: Record<string, string> = {
   pasangan: 'Pasangan',
   anak: 'Anak',
@@ -102,6 +110,8 @@ const docSlots: Array<{ type: 'ktp' | 'kk' | 'photo'; title: string; hint: strin
         </div>
       )
     }
+
+    <ProfileCompletenessCard completeness={completeness} />
 
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
       <!-- Head of Household Profile Form -->
@@ -200,7 +210,7 @@ const docSlots: Array<{ type: 'ktp' | 'kk' | 'photo'; title: string; hint: strin
               {docSlots.map((slot) => {
                 const existing = docMap.get(slot.type);
                 return (
-                  <div class="p-4 rounded-control bg-brand-cream/60 border border-brand-stone/60 space-y-3">
+                  <div id={`doc-${slot.type}`} class="p-4 rounded-control bg-brand-cream/60 border border-brand-stone/60 space-y-3">
                     <div class="flex flex-wrap items-start justify-between gap-2">
                       <div>
                         <h3 class="text-sm font-bold text-brand-pine">{slot.title}</h3>

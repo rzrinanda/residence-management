@@ -1,0 +1,107 @@
+---
+import type { ProfileCompletenessResult } from '../lib/profile-completeness';
+
+interface Props {
+  completeness: ProfileCompletenessResult;
+  compact?: boolean;
+}
+
+const { completeness, compact = false } = Astro.props;
+---
+
+<section
+  aria-labelledby="completeness-heading"
+  class:list={[
+    'bg-white rounded-card p-5 space-y-4',
+    completeness.isComplete
+      ? 'border border-brand-forest'
+      : 'border-2 border-brand-forest/80',
+  ]}
+>
+  <div class="flex flex-wrap items-start justify-between gap-2">
+    <div>
+      <h2 id="completeness-heading" class="text-base font-extrabold text-brand-pine">
+        Kelengkapan Data Warga
+      </h2>
+      <p class="text-xs text-brand-muted mt-0.5">
+        {completeness.isComplete
+          ? 'Seluruh data wajib dan dokumen rumah Anda sudah terpenuhi.'
+          : `${completeness.completedCount} dari ${completeness.totalCount} data sudah terisi. Lengkapi sisa item di bawah.`}
+      </p>
+    </div>
+    <span
+      class:list={[
+        'inline-flex items-center px-3 py-1 rounded-control text-sm font-extrabold',
+        completeness.isComplete
+          ? 'bg-brand-forest text-white'
+          : 'bg-brand-cream text-brand-pine border border-brand-forest',
+      ]}
+    >
+      {completeness.percentage}%
+    </span>
+  </div>
+
+  <!-- Accessible Progress Bar -->
+  <div
+    role="progressbar"
+    aria-label="Persentase kelengkapan data warga"
+    aria-valuenow={completeness.percentage}
+    aria-valuemin="0"
+    aria-valuemax="100"
+    class="w-full h-3 rounded-full bg-[#E7EEE6] overflow-hidden"
+  >
+    <div
+      class="h-full bg-brand-forest rounded-full transition-all"
+      style={`width: ${completeness.percentage}%;`}
+    ></div>
+  </div>
+
+  <!-- Checklist Items with Checkmark Indicator + Accessible Status Text -->
+  <ul class:list={['grid gap-2', compact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2']}>
+    {completeness.items.map((item) => (
+      <li
+        class:list={[
+          'flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-control border text-sm',
+          item.completed
+            ? 'bg-brand-cream/70 border-brand-forest/40 text-brand-pine'
+            : 'bg-white border-brand-stone/70 text-brand-pine',
+        ]}
+      >
+        <div class="flex items-center gap-2.5 min-w-0">
+          {item.completed ? (
+            <span
+              aria-hidden="true"
+              class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-brand-forest text-white shrink-0"
+            >
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                <path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </span>
+          ) : (
+            <span
+              aria-hidden="true"
+              class="inline-flex items-center justify-center w-6 h-6 rounded-full border-2 border-brand-stone bg-white shrink-0"
+            ></span>
+          )}
+          <div class="min-w-0">
+            <p class:list={['text-xs sm:text-sm font-bold leading-snug', item.completed && 'text-brand-ink']}>
+              {item.label}
+            </p>
+            <p class:list={['text-xs', item.completed ? 'text-brand-forest font-semibold' : 'text-brand-terracotta font-semibold']}>
+              {item.statusText}
+            </p>
+          </div>
+        </div>
+
+        {!item.completed && (
+          <a
+            href={item.href}
+            class="inline-flex items-center justify-center min-h-[38px] px-2.5 py-1 rounded-control border border-brand-forest bg-brand-cream text-brand-ink text-xs font-bold shrink-0 hover:bg-brand-forest hover:text-white"
+          >
+            Lengkapi
+          </a>
+        )}
+      </li>
+    ))}
+  </ul>
+</section>
