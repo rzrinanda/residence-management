@@ -6,6 +6,7 @@ import {
   AUDIT_TABLE_LABELS,
   formatAuditTimestampMs,
 } from '../../lib/menu-config';
+import { ALLOWED_PAGE_SIZES, parsePageNumber, parsePageSize } from '../../lib/pagination';
 import { createSupabaseServerClient } from '../../lib/supabase';
 
 const { session } = Astro.locals;
@@ -18,8 +19,8 @@ if (!isSuperAdminRole(session.profile.role)) {
 
 const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
 
-const PAGE_SIZE = 25;
-const page = Math.max(1, Number.parseInt(Astro.url.searchParams.get('page') ?? '1', 10) || 1);
+const pageSize = parsePageSize(Astro.url.searchParams.get('per_page'));
+const page = parsePageNumber(Astro.url.searchParams.get('page'));
 const tableFilter = (Astro.url.searchParams.get('table') ?? 'all').trim();
 const opFilter = (Astro.url.searchParams.get('op') ?? 'all').trim();
 const actorSearch = (Astro.url.searchParams.get('q') ?? '').trim().slice(0, 80);
@@ -58,8 +59,8 @@ if (supabase) {
     query = query.ilike('actor_name', `%${actorSearch}%`);
   }
 
-  const from = (page - 1) * PAGE_SIZE;
-  const to = from + PAGE_SIZE - 1;
+  const from = (page - 1) * pageSize;
+  const to = from + pageSize - 1;
 
   const { data, count } = await query
     .order('occurred_at', { ascending: sortDir === 'oldest' })
@@ -69,11 +70,12 @@ if (supabase) {
   totalCount = count ?? 0;
 }
 
-const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
 
 function buildPageUrl(targetPage: number): string {
   const qs = new URLSearchParams();
   qs.set('page', String(targetPage));
+  if (pageSize !== 10) qs.set('per_page', String(pageSize));
   if (tableFilter !== 'all') qs.set('table', tableFilter);
   if (opFilter !== 'all') qs.set('op', opFilter);
   if (actorSearch) qs.set('q', actorSearch);
@@ -123,7 +125,7 @@ function summarizeChangedFields(row: AuditLogRow): string {
 
     <!-- Filter & Sort Controls -->
     <section class="bg-white border border-brand-stone/70 rounded-card p-4" aria-label="Filter audit log">
-      <form action="/admin/audit-log" method="GET" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+      <form action="/admin/audit-log" method="GET" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
         <div>
           <label for="al-table" class="block text-xs font-bold text-brand-pine mb-1">Tabel Data</label>
           <select id="al-table" name="table" class="w-full text-sm">
@@ -161,6 +163,15 @@ function summarizeChangedFields(row: AuditLogRow): string {
           <select id="al-sort" name="sort" class="w-full text-sm">
             <option value="newest" selected={sortDir === 'newest'}>Terbaru</option>
             <option value="oldest" selected={sortDir === 'oldest'}>Terlama</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="al-per-page" class="block text-xs font-bold text-brand-pine mb-1">Tampilkan</label>
+          <select id="al-per-page" name="per_page" class="w-full text-sm">
+            {ALLOWED_PAGE_SIZES.map((sz) => (
+              <option value={sz} selected={pageSize === sz}>{sz} baris</option>
+            ))}
           </select>
         </div>
 

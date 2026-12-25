@@ -30,14 +30,14 @@ export interface HistoryQueryParams {
 
 const VALID_CATEGORIES = new Set<string>(['profil', 'penghuni', 'dokumen', 'hunian']);
 const VALID_SORTS = new Set<string>(['newest', 'oldest', 'category_asc', 'category_desc']);
-const ALLOWED_PAGE_SIZES = new Set<number>([10, 20, 50]);
+const ALLOWED_PAGE_SIZES = new Set<number>([10, 20, 30, 50, 100]);
 
 export function parseHistoryQuery(searchParams: URLSearchParams): HistoryQueryParams {
   const rawPage = Number.parseInt(searchParams.get('page') ?? '1', 10);
   const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
 
-  const rawSize = Number.parseInt(searchParams.get('limit') ?? '20', 10);
-  const pageSize = ALLOWED_PAGE_SIZES.has(rawSize) ? rawSize : 20;
+  const rawSize = Number.parseInt(searchParams.get('limit') ?? '10', 10);
+  const pageSize = ALLOWED_PAGE_SIZES.has(rawSize) ? rawSize : 10;
 
   const rawCat = (searchParams.get('category') ?? 'all').trim();
   const category = VALID_CATEGORIES.has(rawCat) ? (rawCat as ChangeCategory) : 'all';
@@ -86,7 +86,7 @@ export function buildHistoryHref(
   if (params.house) qs.set('house', params.house);
   if (params.q) qs.set('q', params.q);
   if (params.sort && params.sort !== 'newest') qs.set('sort', params.sort);
-  if (params.limit && params.limit !== 20) qs.set('limit', String(params.limit));
+  if (params.limit && params.limit !== 10) qs.set('limit', String(params.limit));
   if (params.page && params.page > 1) qs.set('page', String(params.page));
   const str = qs.toString();
   return str ? `${basePath}?${str}` : basePath;

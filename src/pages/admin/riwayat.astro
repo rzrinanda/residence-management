@@ -204,7 +204,9 @@ const dateFmt = new Intl.DateTimeFormat('id-ID', {
           <select id="ah-limit" name="limit" class="w-full">
             <option value="10" selected={hq.pageSize === 10}>10</option>
             <option value="20" selected={hq.pageSize === 20}>20</option>
+            <option value="30" selected={hq.pageSize === 30}>30</option>
             <option value="50" selected={hq.pageSize === 50}>50</option>
+            <option value="100" selected={hq.pageSize === 100}>100</option>
           </select>
         </div>
 
@@ -215,7 +217,7 @@ const dateFmt = new Intl.DateTimeFormat('id-ID', {
           >
             Terapkan Filter
           </button>
-          {(hq.q || hq.category !== 'all' || hq.readState !== 'all' || hq.houseId || hq.sort !== 'newest' || hq.pageSize !== 20) && (
+          {(hq.q || hq.category !== 'all' || hq.readState !== 'all' || hq.houseId || hq.sort !== 'newest' || hq.pageSize !== 10) && (
             <a
               href="/admin/riwayat"
               class="inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-control border border-brand-stone text-brand-pine text-sm font-semibold"
