@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildYAxisScale,
   computeCompliancePercent,
   computeMonthlySeries,
   computeSvgBarHeights,
+  formatCompactRupiah,
 } from '../src/lib/finance';
 
 describe('Sprint 5 finance dashboard engine and SVG bar scaling', () => {
@@ -44,5 +46,22 @@ describe('Sprint 5 finance dashboard engine and SVG bar scaling', () => {
     );
     expect(bars[0]).toMatchObject({ incomeH: 50, expenseH: 0 });
     expect(bars[1]).toMatchObject({ incomeH: 100, expenseH: 50 });
+  });
+
+  it('builds clean rounded Y-axis ticks and compact Rupiah labels', () => {
+    expect(formatCompactRupiah(0)).toBe('Rp 0');
+    expect(formatCompactRupiah(250000)).toBe('Rp 250 rb');
+    expect(formatCompactRupiah(1500000)).toBe('Rp 1,5 jt');
+    expect(formatCompactRupiah(2000000, false)).toBe('2 jt');
+
+    const scale = buildYAxisScale(1850000, 4);
+    expect(scale.scaleMax).toBe(2000000);
+    expect(scale.ticks.map((t) => t.value)).toEqual([0, 500000, 1000000, 1500000, 2000000]);
+    expect(scale.ticks[0].label).toBe('Rp 0');
+    expect(scale.ticks[4].label).toBe('Rp 2 jt');
+
+    const zeroScale = buildYAxisScale(0, 4);
+    expect(zeroScale.scaleMax).toBe(100000);
+    expect(zeroScale.ticks.length).toBe(5);
   });
 });

@@ -1,10 +1,11 @@
 ---
 import AppShell from '../layouts/AppShell.astro';
+import CashflowChart from '../components/CashflowChart.astro';
 import { INDONESIAN_MONTHS, formatBillingPeriod, formatRupiah } from '../lib/billing';
 import {
   EXPENSE_CATEGORIES,
   computeMonthlySeries,
-  computeSvgBarHeights,
+  type MonthlyPoint,
 } from '../lib/finance';
 import { createSupabaseAdminClient, createSupabaseServerClient } from '../lib/supabase';
 
@@ -36,7 +37,7 @@ let monthIncome = 0;
 let monthExpense = 0;
 let runningBalance = 0;
 let monthExpenses: ExpenseRow[] = [];
-let svgBars: ReturnType<typeof computeSvgBarHeights> = [];
+let chartSeries: MonthlyPoint[] = [];
 
 if (admin && userSupabase) {
   const [payRes, expRes] = await Promise.all([
@@ -74,14 +75,13 @@ if (admin && userSupabase) {
   monthExpenses = allExpenses.filter((e) => e.expense_date.startsWith(monthPrefix));
   monthExpense = monthExpenses.reduce((s, e) => s + e.amount, 0);
 
-  const series = computeMonthlySeries({
+  chartSeries = computeMonthlySeries({
     year,
     month,
     count: 6,
     confirmedPayments,
     expenses: allExpenses,
   });
-  svgBars = computeSvgBarHeights(series, 110);
 }
 ---
 
@@ -137,33 +137,20 @@ if (admin && userSupabase) {
       </article>
     </section>
 
-    <section class="bg-white border border-brand-stone/70 rounded-card p-5" aria-labelledby="kas-chart-heading">
-      <h2 id="kas-chart-heading" class="text-base font-bold text-brand-pine mb-3">
-        Tren Kas Komplek 6 Bulan Terakhir
-      </h2>
-      <svg
-        viewBox="0 0 600 175"
-        width="600"
-        height="175"
-        role="img"
-        aria-labelledby="kas-svg-title"
-        class="w-full h-auto"
-      >
-        <title id="kas-svg-title">Grafik pemasukan dan pengeluaran kas komplek GVUB LCS</title>
-        <line x1="20" y1="138" x2="580" y2="138" stroke="#C6C2B6" stroke-width="1.5" />
-        {svgBars.map((bar, idx) => {
-          const xBase = 36 + idx * 92;
-          return (
-            <g>
-              <rect x={xBase} y={138 - bar.incomeH} width="24" height={bar.incomeH} rx="4" fill="#2E7635" />
-              <rect x={xBase + 28} y={138 - bar.expenseH} width="24" height={bar.expenseH} rx="4" fill="#AF3C08" />
-              <text x={xBase + 26} y="158" text-anchor="middle" font-size="12" font-weight="700" fill="#14341B">
-                {bar.label}
-              </text>
-            </g>
-          );
-        })}
-      </svg>
+    <section class="bg-white border border-brand-stone/70 rounded-card p-5 space-y-3" aria-labelledby="kas-chart-heading">
+      <div>
+        <h2 id="kas-chart-heading" class="text-base font-bold text-brand-pine">
+          Tren Kas Komplek 6 Bulan Terakhir
+        </h2>
+        <p class="text-xs text-brand-muted">
+          Nilai sumbu Y dan label di atas batang ditampilkan dalam Rupiah.
+        </p>
+      </div>
+      <CashflowChart
+        series={chartSeries}
+        titleId="kas-svg-title"
+        ariaTitle="Grafik pemasukan dan pengeluaran kas komplek GVUB LCS"
+      />
     </section>
 
     <section class="bg-white border border-brand-stone/70 rounded-card p-5 space-y-3" aria-labelledby="kas-exp-heading">
