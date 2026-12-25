@@ -40,6 +40,14 @@ interface RegisteredProfileOption {
   nik: string | null;
 }
 
+interface AdminAccountRow {
+  id: string;
+  username: string | null;
+  full_name: string;
+  is_active: boolean;
+  created_at: string;
+}
+
 let committeeProfile: CommitteeProfile = {
   period_label: 'Periode 2026 - 2029',
   vision: '',
@@ -50,10 +58,11 @@ let committeeProfile: CommitteeProfile = {
 };
 let members: CommitteeMemberRow[] = [];
 let userOptions: RegisteredProfileOption[] = [];
+let adminAccounts: AdminAccountRow[] = [];
 let pendingCount = 0;
 
 if (supabase) {
-  const [profRes, membersRes, usersRes, regPendingRes, statusPendingRes] = await Promise.all([
+  const [profRes, membersRes, usersRes, adminsRes, regPendingRes, statusPendingRes] = await Promise.all([
     supabase
       .from('committee_profile')
       .select('period_label, vision, mission, about, contact_info, banner_image_url')
@@ -70,6 +79,12 @@ if (supabase) {
       .eq('is_active', true)
       .order('full_name', { ascending: true })
       .limit(300),
+    supabase
+      .from('profiles')
+      .select('id, username, full_name, is_active, created_at')
+      .eq('role', 'admin')
+      .order('created_at', { ascending: true })
+      .limit(50),
     supabase
       .from('registration_requests')
       .select('*', { count: 'exact', head: true })
@@ -88,6 +103,9 @@ if (supabase) {
   }
   if (usersRes.data) {
     userOptions = usersRes.data as RegisteredProfileOption[];
+  }
+  if (adminsRes.data) {
+    adminAccounts = adminsRes.data as AdminAccountRow[];
   }
   pendingCount = (regPendingRes.count ?? 0) + (statusPendingRes.count ?? 0);
 }
@@ -370,5 +388,183 @@ if (supabase) {
         </div>
       </section>
     </div>
+
+    <!-- Admin Account Management -->
+    <section
+      aria-labelledby="admin-accounts-heading"
+      class="bg-white border border-brand-stone/70 rounded-card p-5 space-y-5"
+    >
+      <div>
+        <h2 id="admin-accounts-heading" class="text-lg font-bold text-brand-pine">
+          Akun Admin Pengurus ({adminAccounts.length})
+        </h2>
+        <p class="text-xs text-brand-muted mt-1">
+          Tambahkan akun admin lain dengan username dan password yang langsung ditentukan agar pengurus lain dapat masuk melalui Login Admin.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <form action="/api/admin/admins" method="POST" class="lg:col-span-6 space-y-3.5">
+          <input type="hidden" name="action" value="create_admin" />
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label for="new-admin-username" class="block text-xs font-bold text-brand-pine mb-1">
+                Username Admin <span aria-hidden="true" class="text-brand-terracotta">*</span>
+              </label>
+              <input
+                id="new-admin-username"
+                name="username"
+                type="text"
+                required
+                minlength="3"
+                maxlength="40"
+                pattern="[A-Za-z0-9._-]{3,40}"
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+                placeholder="Contoh: bendahara_1"
+                class="w-full"
+              />
+            </div>
+
+            <div>
+              <label for="new-admin-name" class="block text-xs font-bold text-brand-pine mb-1">
+                Nama Lengkap <span aria-hidden="true" class="text-brand-terracotta">*</span>
+              </label>
+              <input
+                id="new-admin-name"
+                name="full_name"
+                type="text"
+                required
+                minlength="2"
+                maxlength="120"
+                placeholder="Contoh: Bendahara GVUB LCS"
+                class="w-full"
+              />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-1">
+                <label for="new-admin-password" class="block text-xs font-bold text-brand-pine">
+                  Password <span aria-hidden="true" class="text-brand-terracotta">*</span>
+                </label>
+                <button
+                  type="button"
+                  data-password-toggle="new-admin-password"
+                  aria-pressed="false"
+                  class="min-h-[44px] px-2 text-xs font-bold text-brand-ink underline underline-offset-2"
+                >
+                  Tampilkan
+                </button>
+              </div>
+              <input
+                id="new-admin-password"
+                name="password"
+                type="password"
+                required
+                minlength="8"
+                maxlength="72"
+                autocomplete="new-password"
+                placeholder="Minimal 8 karakter"
+                class="w-full"
+              />
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-1">
+                <label for="new-admin-confirm" class="block text-xs font-bold text-brand-pine">
+                  Ulangi Password <span aria-hidden="true" class="text-brand-terracotta">*</span>
+                </label>
+                <button
+                  type="button"
+                  data-password-toggle="new-admin-confirm"
+                  aria-pressed="false"
+                  class="min-h-[44px] px-2 text-xs font-bold text-brand-ink underline underline-offset-2"
+                >
+                  Tampilkan
+                </button>
+              </div>
+              <input
+                id="new-admin-confirm"
+                name="confirm_password"
+                type="password"
+                required
+                minlength="8"
+                maxlength="72"
+                autocomplete="new-password"
+                placeholder="Ketik ulang password"
+                class="w-full"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            data-loading-text="Membuat akun admin..."
+            class="min-h-[48px] px-5 py-2.5 rounded-control bg-brand-forest text-white font-bold text-sm hover:bg-brand-ink"
+          >
+            Tambah Akun Admin
+          </button>
+        </form>
+
+        <div class="lg:col-span-6 space-y-2.5">
+          <h3 class="text-sm font-bold text-brand-pine">Daftar Akun Admin Terdaftar</h3>
+          {
+            adminAccounts.map((acc) => {
+              const isSelf = acc.id === session.profile?.id;
+              return (
+                <div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-control bg-brand-cream/70 border border-brand-stone/50">
+                  <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <p class="text-sm font-extrabold text-brand-pine">
+                        @{acc.username || '-'}
+                      </p>
+                      <span
+                        class:list={[
+                          'px-2 py-0.5 rounded-control text-[11px] font-bold',
+                          acc.is_active
+                            ? 'bg-brand-forest text-white'
+                            : 'bg-red-50 text-brand-alert border border-brand-alert',
+                        ]}
+                      >
+                        {acc.is_active ? 'Aktif' : 'Nonaktif'}
+                      </span>
+                      {isSelf && (
+                        <span class="px-2 py-0.5 rounded-control text-[11px] font-bold bg-brand-pine text-white">
+                          Akun Anda
+                        </span>
+                      )}
+                    </div>
+                    <p class="text-xs text-brand-muted mt-0.5">{acc.full_name || 'Admin GVUB LCS'}</p>
+                  </div>
+
+                  {!isSelf && (
+                    <form action="/api/admin/admins" method="POST">
+                      <input type="hidden" name="action" value="toggle_active" />
+                      <input type="hidden" name="admin_id" value={acc.id} />
+                      <input type="hidden" name="next_active" value={acc.is_active ? 'false' : 'true'} />
+                      <button
+                        type="submit"
+                        class:list={[
+                          'min-h-[44px] px-3 py-1.5 rounded-control text-xs font-bold border',
+                          acc.is_active
+                            ? 'border-brand-alert bg-white text-brand-alert hover:bg-red-50'
+                            : 'border-brand-forest bg-white text-brand-ink hover:bg-brand-cream',
+                        ]}
+                      >
+                        {acc.is_active ? 'Nonaktifkan' : 'Aktifkan'}
+                      </button>
+                    </form>
+                  )}
+                </div>
+              );
+            })
+          }
+        </div>
+      </div>
+    </section>
   </div>
 </AppShell>
