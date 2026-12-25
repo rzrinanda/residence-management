@@ -159,23 +159,33 @@ const openUnansweredCount = tasks.filter(
                   {task.description}
                 </p>
 
-                {task.image_url && (
-                  <img
-                    src={task.image_url}
-                    alt={`Lampiran gambar untuk ${task.title}`}
-                    loading="lazy"
-                    class="w-full max-h-80 object-cover rounded-control border border-brand-stone/50"
-                  />
-                )}
-
-                {task.video_url && (
-                  <video
-                    src={task.video_url}
-                    controls
-                    preload="metadata"
-                    playsinline
-                    class="w-full max-h-96 rounded-control border border-brand-stone/50 bg-black"
-                  ></video>
+                {(task.image_url || task.video_url) && (
+                  <div class="flex flex-wrap gap-2.5">
+                    {task.image_url && (
+                      <button
+                        type="button"
+                        data-media-popup
+                        data-media-type="image"
+                        data-media-url={task.image_url}
+                        data-media-title={`Gambar: ${task.title}`}
+                        class="inline-flex items-center min-h-[44px] px-3.5 py-1.5 rounded-control border border-brand-forest bg-brand-cream text-brand-ink text-xs font-bold hover:bg-brand-forest hover:text-white"
+                      >
+                        Lihat Gambar Lampiran
+                      </button>
+                    )}
+                    {task.video_url && (
+                      <button
+                        type="button"
+                        data-media-popup
+                        data-media-type="video"
+                        data-media-url={task.video_url}
+                        data-media-title={`Video: ${task.title}`}
+                        class="inline-flex items-center min-h-[44px] px-3.5 py-1.5 rounded-control border border-brand-terracotta bg-white text-brand-terracotta text-xs font-bold hover:bg-amber-50"
+                      >
+                        Putar Video Lampiran
+                      </button>
+                    )}
+                  </div>
                 )}
 
                 {resp?.note && (

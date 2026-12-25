@@ -1,5 +1,6 @@
 ---
 import BaseLayout from './BaseLayout.astro';
+import MediaPopupModal from '../components/MediaPopupModal.astro';
 import type { UserHouse, UserProfile } from '../lib/auth';
 
 interface NavItem {
@@ -212,6 +213,8 @@ function isActive(href: string): boolean {
       </ul>
     </nav>
   </div>
+
+  <MediaPopupModal />
 
   <script is:inline>
     (function () {

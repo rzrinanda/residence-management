@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { isSameOriginPost } from '../../../lib/domain';
+import { uploadPublicMediaImage, uploadPublicMediaVideo } from '../../../lib/media';
 import { calculateNextAvailableQuantity } from '../../../lib/sprint7';
 import { createSupabaseServerClient } from '../../../lib/supabase';
 
@@ -51,11 +52,33 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
       return redirectAdminLogistics({ error: 'Nama barang logistik wajib diisi.' });
     }
 
+    const imageFile = form.get('image_file');
+    if (!(imageFile instanceof File) || imageFile.size === 0) {
+      return redirectAdminLogistics({ error: 'Foto barang logistik wajib diunggah.' });
+    }
+
+    const uploadedImg = await uploadPublicMediaImage(supabase, imageFile, 'logistics');
+    if (uploadedImg.error) {
+      return redirectAdminLogistics({ error: uploadedImg.error });
+    }
+
+    let videoUrl: string | null = null;
+    const videoFile = form.get('video_file');
+    if (videoFile instanceof File && videoFile.size > 0) {
+      const uploadedVid = await uploadPublicMediaVideo(supabase, videoFile, 'logistics');
+      if (uploadedVid.error) {
+        return redirectAdminLogistics({ error: uploadedVid.error });
+      }
+      videoUrl = uploadedVid.url;
+    }
+
     const { error } = await supabase.from('logistics_items').insert({
       name,
       category,
       condition,
       description,
+      image_url: uploadedImg.url,
+      video_url: videoUrl,
       total_quantity: totalQuantity,
       available_quantity: totalQuantity,
       is_active: true,
@@ -149,23 +172,61 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
         });
       }
 
+      // Guard loan state transition first to prevent double stock deduction on concurrent approvals
+      const { data: claimedLoan, error: claimErr } = await supabase
+        .from('logistics_loans')
+        .update({
+          status: 'approved',
+          admin_note: adminNote,
+          reviewed_by: profile.id,
+          reviewed_at: new Date().toISOString(),
+        })
+        .eq('id', loan.id)
+        .eq('status', 'pending')
+        .select('id')
+        .maybeSingle();
+
+      if (claimErr) {
+        return redirectAdminLogistics({ error: `Gagal memperbarui status peminjaman: ${claimErr.message}` });
+      }
+      if (!claimedLoan) {
+        return redirectAdminLogistics({ error: 'Pengajuan peminjaman sudah diproses oleh admin lain.' });
+      }
+
       const nextAvail = calculateNextAvailableQuantity(
         item.total_quantity,
         item.available_quantity,
         -loan.quantity,
       );
 
-      const { error: stockErr } = await supabase
+      // Optimistic concurrency check on available_quantity
+      const { data: updatedItem, error: stockErr } = await supabase
         .from('logistics_items')
         .update({ available_quantity: nextAvail, updated_at: new Date().toISOString() })
-        .eq('id', item.id);
+        .eq('id', item.id)
+        .eq('available_quantity', item.available_quantity)
+        .select('id')
+        .maybeSingle();
 
-      if (stockErr) {
-        return redirectAdminLogistics({ error: `Gagal memperbarui stok: ${stockErr.message}` });
+      if (stockErr || !updatedItem) {
+        // Roll back loan status to pending if stock changed concurrently
+        await supabase
+          .from('logistics_loans')
+          .update({ status: 'pending', reviewed_by: null, reviewed_at: null })
+          .eq('id', loan.id);
+        return redirectAdminLogistics({
+          error: stockErr
+            ? `Gagal memperbarui stok: ${stockErr.message}`
+            : 'Stok barang berubah bersamaan. Silakan muat ulang dan coba lagi.',
+        });
       }
+
+      return redirectAdminLogistics({
+        notice: 'Peminjaman disetujui dan stok tersedia otomatis dikurangi.',
+      });
     }
 
-    const { error: updErr } = await supabase
+    const { data: rejectedLoan, error: updErr } = await supabase
       .from('logistics_loans')
       .update({
         status: decision,
@@ -173,17 +234,20 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
         reviewed_by: profile.id,
         reviewed_at: new Date().toISOString(),
       })
-      .eq('id', loan.id);
+      .eq('id', loan.id)
+      .eq('status', 'pending')
+      .select('id')
+      .maybeSingle();
 
     if (updErr) {
       return redirectAdminLogistics({ error: `Gagal memperbarui status peminjaman: ${updErr.message}` });
     }
+    if (!rejectedLoan) {
+      return redirectAdminLogistics({ error: 'Pengajuan peminjaman sudah diproses oleh admin lain.' });
+    }
 
     return redirectAdminLogistics({
-      notice:
-        decision === 'approved'
-          ? 'Peminjaman disetujui dan stok tersedia otomatis dikurangi.'
-          : 'Pengajuan peminjaman ditolak.',
+      notice: 'Pengajuan peminjaman ditolak.',
     });
   }
 
@@ -203,6 +267,25 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
       return redirectAdminLogistics({ error: 'Peminjaman ini tidak dalam status sedang dipinjam.' });
     }
 
+    // Atomically claim the approved -> returned transition first to prevent double stock restoration
+    const { data: returnedLoan, error } = await supabase
+      .from('logistics_loans')
+      .update({
+        status: 'returned',
+        returned_at: new Date().toISOString(),
+      })
+      .eq('id', loan.id)
+      .eq('status', 'approved')
+      .select('id')
+      .maybeSingle();
+
+    if (error) {
+      return redirectAdminLogistics({ error: `Gagal menandai pengembalian: ${error.message}` });
+    }
+    if (!returnedLoan) {
+      return redirectAdminLogistics({ error: 'Pengembalian sudah ditandai sebelumnya.' });
+    }
+
     const { data: item } = await supabase
       .from('logistics_items')
       .select('id, total_quantity, available_quantity')
@@ -219,18 +302,6 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
         .from('logistics_items')
         .update({ available_quantity: nextAvail, updated_at: new Date().toISOString() })
         .eq('id', item.id);
-    }
-
-    const { error } = await supabase
-      .from('logistics_loans')
-      .update({
-        status: 'returned',
-        returned_at: new Date().toISOString(),
-      })
-      .eq('id', loan.id);
-
-    if (error) {
-      return redirectAdminLogistics({ error: `Gagal menandai pengembalian: ${error.message}` });
     }
 
     return redirectAdminLogistics({

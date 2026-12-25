@@ -24,6 +24,8 @@ interface LogisticsItemRow {
   name: string;
   category: LogisticsCategory;
   description: string;
+  image_url: string | null;
+  video_url: string | null;
   total_quantity: number;
   available_quantity: number;
   condition: LogisticsCondition;
@@ -48,7 +50,7 @@ if (supabase) {
   const [itemsRes, loansRes] = await Promise.all([
     supabase
       .from('logistics_items')
-      .select('id, name, category, description, total_quantity, available_quantity, condition')
+      .select('id, name, category, description, image_url, video_url, total_quantity, available_quantity, condition')
       .eq('is_active', true)
       .order('name', { ascending: true }),
     session.house
@@ -133,6 +135,36 @@ const todayIso = new Date().toISOString().slice(0, 10);
                   <h3 class="text-base font-extrabold text-brand-pine">{item.name}</h3>
                   {item.description && (
                     <p class="text-xs text-brand-muted leading-relaxed">{item.description}</p>
+                  )}
+                  {(item.image_url || item.video_url) && (
+                    <div class="flex flex-wrap gap-2 pt-1.5">
+                      {item.image_url && (
+                        <button
+                          type="button"
+                          data-media-popup
+                          data-media-type="image"
+                          data-media-url={item.image_url}
+                          data-media-title={`Foto ${item.name}`}
+                          data-media-meta={`${LOGISTICS_CATEGORY_LABELS[item.category] ?? item.category} · Kondisi ${LOGISTICS_CONDITION_LABELS[item.condition] ?? item.condition}`}
+                          class="inline-flex items-center min-h-[44px] px-3 py-1.5 rounded-control border border-brand-forest bg-brand-cream text-brand-ink text-xs font-bold hover:bg-brand-forest hover:text-white"
+                        >
+                          Lihat Foto
+                        </button>
+                      )}
+                      {item.video_url && (
+                        <button
+                          type="button"
+                          data-media-popup
+                          data-media-type="video"
+                          data-media-url={item.video_url}
+                          data-media-title={`Video ${item.name}`}
+                          data-media-meta={`${LOGISTICS_CATEGORY_LABELS[item.category] ?? item.category} · Stok ${item.available_quantity}/${item.total_quantity} unit`}
+                          class="inline-flex items-center min-h-[44px] px-3 py-1.5 rounded-control border border-brand-terracotta bg-white text-brand-terracotta text-xs font-bold hover:bg-amber-50"
+                        >
+                          Putar Video
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
 

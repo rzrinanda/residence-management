@@ -313,14 +313,17 @@ const docSlots: Array<{ type: 'ktp' | 'kk' | 'photo'; title: string; hint: strin
 
                     {existing && (
                       <div class="flex flex-wrap items-center gap-3 text-xs text-brand-muted">
-                        <a
-                          href={`/api/documents/${existing.id}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          class="inline-flex items-center min-h-[40px] px-3 py-1.5 rounded-control bg-white border border-brand-forest text-brand-ink font-bold hover:bg-brand-cream"
+                        <button
+                          type="button"
+                          data-media-popup
+                          data-media-type="image"
+                          data-media-url={`/api/documents/${existing.id}`}
+                          data-media-title={slot.title}
+                          data-media-meta={`Ukuran ${Math.max(1, Math.round(existing.file_size_bytes / 1024))} KB`}
+                          class="inline-flex items-center min-h-[44px] px-3 py-1.5 rounded-control bg-white border border-brand-forest text-brand-ink font-bold hover:bg-brand-cream"
                         >
                           Lihat Pratinjau Aman
-                        </a>
+                        </button>
                         <span>Ukuran: {Math.max(1, Math.round(existing.file_size_bytes / 1024))} KB</span>
                         {existing.notes && <span class="text-brand-alert">Catatan Admin: {existing.notes}</span>}
                       </div>

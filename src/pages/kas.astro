@@ -186,14 +186,17 @@ if (admin && userSupabase) {
                 <div class="text-right">
                   <p class="text-sm font-extrabold text-brand-terracotta">{formatRupiah(exp.amount)}</p>
                   {exp.receipt_image_url && (
-                    <a
-                      href={exp.receipt_image_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="text-xs font-bold text-brand-ink underline"
+                    <button
+                      type="button"
+                      data-media-popup
+                      data-media-type="image"
+                      data-media-url={exp.receipt_image_url}
+                      data-media-title={`Nota ${EXPENSE_CATEGORIES[exp.category] ?? exp.category}`}
+                      data-media-meta={`${exp.description} · ${formatRupiah(exp.amount)} · ${exp.expense_date}`}
+                      class="inline-flex items-center min-h-[38px] px-2.5 py-1 mt-1 rounded-control border border-brand-forest bg-brand-cream text-xs font-bold text-brand-ink hover:bg-brand-forest hover:text-white"
                     >
                       Lihat Nota
-                    </a>
+                    </button>
                   )}
                 </div>
               </div>

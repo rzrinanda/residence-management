@@ -27,6 +27,8 @@ interface AdminLogisticsItem {
   name: string;
   category: LogisticsCategory;
   description: string;
+  image_url: string | null;
+  video_url: string | null;
   total_quantity: number;
   available_quantity: number;
   condition: LogisticsCondition;
@@ -54,7 +56,7 @@ if (supabase) {
   const [itemsRes, loansRes, regPendingRes, statusPendingRes] = await Promise.all([
     supabase
       .from('logistics_items')
-      .select('id, name, category, description, total_quantity, available_quantity, condition')
+      .select('id, name, category, description, image_url, video_url, total_quantity, available_quantity, condition')
       .order('name', { ascending: true }),
     supabase
       .from('logistics_loans')
@@ -229,7 +231,13 @@ const completedLoans = loans.filter((l) => l.status !== 'pending' && l.status !=
           2. Tambah Barang Inventaris
         </h2>
 
-        <form action="/api/admin/logistics" method="POST" class="space-y-3">
+        <form
+          action="/api/admin/logistics"
+          method="POST"
+          enctype="multipart/form-data"
+          data-compress-upload="true"
+          class="space-y-3"
+        >
           <input type="hidden" name="action" value="add_item" />
 
           <div>
@@ -275,6 +283,33 @@ const completedLoans = loans.filter((l) => l.status !== 'pending' && l.status !=
             />
           </div>
 
+          <div>
+            <label for="item-image" class="block text-xs font-bold text-brand-pine mb-1">
+              Foto Barang (JPG/PNG/WebP) <span aria-hidden="true" class="text-brand-terracotta">*</span>
+            </label>
+            <input
+              id="item-image"
+              name="image_file"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              required
+              class="block w-full text-xs text-brand-pine file:mr-2 file:py-1.5 file:px-3 file:rounded-control file:border file:border-brand-forest file:bg-brand-cream file:text-brand-ink file:font-bold"
+            />
+          </div>
+
+          <div>
+            <label for="item-video" class="block text-xs font-bold text-brand-pine mb-1">
+              Video Barang (Opsional, MP4/WebM maks 20 MB)
+            </label>
+            <input
+              id="item-video"
+              name="video_file"
+              type="file"
+              accept="video/mp4,video/webm,video/quicktime"
+              class="block w-full text-xs text-brand-pine file:mr-2 file:py-1.5 file:px-3 file:rounded-control file:border file:border-brand-forest file:bg-brand-cream file:text-brand-ink file:font-bold"
+            />
+          </div>
+
           <button
             type="submit"
             class="w-full min-h-[46px] px-4 py-2 rounded-control bg-brand-forest text-white font-bold text-sm hover:bg-brand-ink"
@@ -302,6 +337,34 @@ const completedLoans = loans.filter((l) => l.status !== 'pending' && l.status !=
                       <p class="text-xs text-brand-muted">
                         {LOGISTICS_CATEGORY_LABELS[item.category]} &middot; Tersedia {item.available_quantity} / {item.total_quantity} unit
                       </p>
+                      {(item.image_url || item.video_url) && (
+                        <div class="flex flex-wrap gap-2 mt-1.5">
+                          {item.image_url && (
+                            <button
+                              type="button"
+                              data-media-popup
+                              data-media-type="image"
+                              data-media-url={item.image_url}
+                              data-media-title={`Foto ${item.name}`}
+                              class="inline-flex items-center min-h-[38px] px-2.5 py-1 rounded-control border border-brand-forest bg-white text-brand-ink text-xs font-bold hover:bg-brand-forest hover:text-white"
+                            >
+                              Lihat Foto
+                            </button>
+                          )}
+                          {item.video_url && (
+                            <button
+                              type="button"
+                              data-media-popup
+                              data-media-type="video"
+                              data-media-url={item.video_url}
+                              data-media-title={`Video ${item.name}`}
+                              class="inline-flex items-center min-h-[38px] px-2.5 py-1 rounded-control border border-brand-terracotta bg-white text-brand-terracotta text-xs font-bold hover:bg-amber-50"
+                            >
+                              Putar Video
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                     <form action="/api/admin/logistics" method="POST">
                       <input type="hidden" name="action" value="delete_item" />

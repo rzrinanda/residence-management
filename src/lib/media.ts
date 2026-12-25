@@ -8,7 +8,7 @@ const MAX_PUBLIC_VIDEO_BYTES = 20 * 1024 * 1024; // 20 MB
 export async function uploadPublicMediaImage(
   supabase: SupabaseClient,
   file: File,
-  folder: 'announcements' | 'committee' | 'tasks',
+  folder: 'announcements' | 'committee' | 'tasks' | 'logistics',
 ): Promise<{ url: string | null; error: string | null }> {
   if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
     return { url: null, error: 'Format gambar harus JPG, PNG, atau WebP.' };
@@ -39,7 +39,7 @@ export async function uploadPublicMediaImage(
 export async function uploadPublicMediaVideo(
   supabase: SupabaseClient,
   file: File,
-  folder: 'announcements' | 'tasks',
+  folder: 'announcements' | 'tasks' | 'logistics',
 ): Promise<{ url: string | null; error: string | null }> {
   if (!ALLOWED_VIDEO_TYPES.has(file.type)) {
     return { url: null, error: 'Format video harus MP4 atau WebM.' };
