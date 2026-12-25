@@ -1,5 +1,6 @@
 ---
 import { isAdminRole } from '../../lib/auth';
+import { loadBrandingConfig } from '../../lib/branding';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { formatBillingPeriod, formatRupiah, formatTransferDateTime } from '../../lib/billing';
 import { createSupabaseServerClient } from '../../lib/supabase';
@@ -10,6 +11,7 @@ if (!session.profile) {
 }
 
 const paymentId = Astro.params.id ?? '';
+const branding = await loadBrandingConfig();
 const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
 
 interface ReceiptData {
@@ -88,11 +90,11 @@ const dateFmt = new Intl.DateTimeFormat('id-ID', {
           <article class="bg-white border-2 border-brand-forest rounded-card p-6 sm:p-8 space-y-6">
             <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-5 border-b border-brand-stone/60">
               <img
-                src="/images/gvub-lcs-logo.svg"
+                src={branding.logoUrl}
                 alt="Perumahan GVUB LCS"
                 width="176"
                 height="88"
-                class="w-40 h-auto"
+                class="max-h-16 w-40 object-contain object-left"
               />
               <div class="sm:text-right">
                 <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">

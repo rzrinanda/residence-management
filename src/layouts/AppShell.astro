@@ -2,6 +2,7 @@
 import BaseLayout from './BaseLayout.astro';
 import MediaPopupModal from '../components/MediaPopupModal.astro';
 import { isAdminRole, isSuperAdminRole, type UserHouse, type UserProfile } from '../lib/auth';
+import { loadBrandingConfig } from '../lib/branding';
 import { getDefaultAdminPath } from '../lib/menu-config';
 
 interface NavItem {
@@ -29,6 +30,7 @@ const pendingCount = Astro.props.pendingCount ?? Astro.locals.session?.pendingCo
 const disabledMenusList = Astro.locals.session?.disabledMenus ?? [];
 const disabledMenus = new Set(disabledMenusList);
 const homeHref = isAdmin ? getDefaultAdminPath(profile.role, disabledMenusList) : '/';
+const branding = await loadBrandingConfig();
 
 const rawNavItems: NavItem[] = isAdmin
   ? [
@@ -59,7 +61,7 @@ const rawNavItems: NavItem[] = isAdmin
       ...(isSuperAdmin
         ? [
             { href: '/admin/audit-log', label: 'Audit Log', shortLabel: 'Audit' },
-            { href: '/admin/menu-config', label: 'Kelola Menu', shortLabel: 'Menu' },
+            { href: '/admin/menu-config', label: 'Menu & Tampilan', shortLabel: 'Tampilan' },
           ]
         : []),
       { href: '/', label: 'Beranda', shortLabel: 'Home' },
@@ -94,12 +96,12 @@ function isActive(href: string): boolean {
       <div class="px-5 py-5 border-b border-brand-stone/50">
         <a href={homeHref} class="block focus-visible:rounded-control">
           <img
-            src="/images/gvub-lcs-logo.svg"
+            src={branding.logoUrl}
             alt="Perumahan GVUB LCS"
             width="180"
             height="90"
             fetchpriority="high"
-            class="w-40 h-auto"
+            class="max-h-14 w-40 object-contain object-left"
           />
         </a>
       </div>
@@ -165,12 +167,12 @@ function isActive(href: string): boolean {
       <header class="vt-mobile-header md:hidden sticky top-0 z-30 bg-white border-b border-brand-stone/60 px-4 py-2.5 flex items-center justify-between gap-3">
         <a href={homeHref} class="shrink-0">
           <img
-            src="/images/gvub-lcs-logo.svg"
+            src={branding.logoUrl}
             alt="Perumahan GVUB LCS"
             width="128"
             height="64"
             fetchpriority="high"
-            class="h-10 w-auto"
+            class="h-10 max-w-[140px] w-auto object-contain"
           />
         </a>
         <div class="flex items-center gap-2 min-w-0">

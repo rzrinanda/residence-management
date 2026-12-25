@@ -1,6 +1,7 @@
 ---
 import AppShell from '../../layouts/AppShell.astro';
 import { isSuperAdminRole } from '../../lib/auth';
+import { loadBrandingConfig } from '../../lib/branding';
 import { TOGGLEABLE_MENUS, sanitizeDisabledMenus } from '../../lib/menu-config';
 import { createSupabaseServerClient } from '../../lib/supabase';
 
@@ -17,6 +18,7 @@ const notice = Astro.url.searchParams.get('notice') ?? '';
 const errorMsg = Astro.url.searchParams.get('error') ?? '';
 
 let disabledMenus: string[] = [];
+const branding = await loadBrandingConfig();
 if (supabase) {
   const { data } = await supabase
     .from('app_settings')
@@ -34,7 +36,7 @@ const adminMenus = TOGGLEABLE_MENUS.filter((m) => m.group === 'admin');
 ---
 
 <AppShell
-  title="Kelola Aktivasi Menu"
+  title="Menu dan Tampilan"
   currentPath="/admin/menu-config"
   profile={session.profile}
   house={session.house}
@@ -45,10 +47,10 @@ const adminMenus = TOGGLEABLE_MENUS.filter((m) => m.group === 'admin');
         Khusus Superadmin GVUB LCS
       </p>
       <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
-        Kelola Enable / Disable Menu
+        Kelola Menu dan Tampilan Branding
       </h1>
       <p class="text-sm text-brand-muted mt-1">
-        Aktifkan atau nonaktifkan menu di sisi Warga maupun Admin. Menu yang dinonaktifkan otomatis disembunyikan dari navigasi dan tidak dapat diakses langsung lewat URL.
+        Ganti logo header dan kartu login, ubah gambar background halaman login, serta aktifkan atau nonaktifkan menu warga dan admin.
       </p>
     </header>
 
@@ -63,6 +65,129 @@ const adminMenus = TOGGLEABLE_MENUS.filter((m) => m.group === 'admin');
         {errorMsg}
       </div>
     )}
+
+    <!-- Branding Customization (Logo + Login Background) -->
+    <section
+      aria-labelledby="branding-heading"
+      class="bg-white border border-brand-stone/70 rounded-card p-5 space-y-5"
+    >
+      <div>
+        <h2 id="branding-heading" class="text-lg font-bold text-brand-pine">
+          Logo Aplikasi &amp; Background Halaman Login
+        </h2>
+        <p class="text-xs text-brand-muted mt-0.5">
+          Logo dipakai di header, sidebar, kartu login, dan E-Kuitansi. Background dipakai di halaman login warga, login admin, dan daftar aktivasi.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="p-4 rounded-control bg-brand-cream/70 border border-brand-stone/60 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-bold text-brand-pine">Logo Saat Ini</span>
+            <span class="text-[11px] font-bold text-brand-muted">
+              {branding.hasCustomLogo ? 'Logo Kustom' : 'Logo Bawaan'}
+            </span>
+          </div>
+          <div class="bg-white border border-brand-stone/50 rounded-control p-3 flex items-center justify-center min-h-[96px]">
+            <img
+              src={branding.logoUrl}
+              alt="Pratinjau logo aplikasi saat ini"
+              class="max-h-20 max-w-full object-contain"
+            />
+          </div>
+          {branding.hasCustomLogo && (
+            <form action="/api/admin/branding" method="POST">
+              <input type="hidden" name="action" value="reset_logo" />
+              <button
+                type="submit"
+                class="min-h-[44px] px-3.5 py-1.5 rounded-control border border-brand-stone bg-white text-xs font-bold text-brand-muted hover:border-brand-alert hover:text-brand-alert"
+              >
+                Reset Logo ke Bawaan
+              </button>
+            </form>
+          )}
+        </div>
+
+        <div class="p-4 rounded-control bg-brand-cream/70 border border-brand-stone/60 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-bold text-brand-pine">Background Login Saat Ini</span>
+            <span class="text-[11px] font-bold text-brand-muted">
+              {branding.loginBgUrl ? 'Gambar Kustom' : 'Warna Bawaan'}
+            </span>
+          </div>
+          <div class="bg-brand-cream border border-brand-stone/50 rounded-control overflow-hidden flex items-center justify-center min-h-[96px]">
+            {branding.loginBgUrl ? (
+              <img
+                src={branding.loginBgUrl}
+                alt="Pratinjau background halaman login"
+                class="w-full h-24 object-cover"
+              />
+            ) : (
+              <span class="text-xs text-brand-muted px-3 text-center">
+                Menggunakan latar krem bawaan (#FCFCF3)
+              </span>
+            )}
+          </div>
+          {branding.loginBgUrl && (
+            <form action="/api/admin/branding" method="POST">
+              <input type="hidden" name="action" value="reset_login_bg" />
+              <button
+                type="submit"
+                class="min-h-[44px] px-3.5 py-1.5 rounded-control border border-brand-stone bg-white text-xs font-bold text-brand-muted hover:border-brand-alert hover:text-brand-alert"
+              >
+                Hapus Background Login
+              </button>
+            </form>
+          )}
+        </div>
+      </div>
+
+      <form
+        action="/api/admin/branding"
+        method="POST"
+        enctype="multipart/form-data"
+        data-compress-upload="true"
+        class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-brand-stone/50"
+      >
+        <input type="hidden" name="action" value="upload_branding" />
+
+        <div>
+          <label for="brand-logo-file" class="block text-xs font-bold text-brand-pine mb-1">
+            Unggah Logo Baru (PNG/JPG/WebP, maks 2 MB)
+          </label>
+          <input
+            id="brand-logo-file"
+            name="logo_file"
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            class="block w-full text-xs text-brand-pine file:mr-2.5 file:py-2 file:px-3 file:rounded-control file:border file:border-brand-forest file:bg-brand-cream file:text-brand-ink file:font-bold"
+          />
+        </div>
+
+        <div>
+          <label for="brand-bg-file" class="block text-xs font-bold text-brand-pine mb-1">
+            Unggah Background Login Baru (JPG/PNG/WebP, maks 2 MB)
+          </label>
+          <input
+            id="brand-bg-file"
+            name="login_bg_file"
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            class="block w-full text-xs text-brand-pine file:mr-2.5 file:py-2 file:px-3 file:rounded-control file:border file:border-brand-forest file:bg-brand-cream file:text-brand-ink file:font-bold"
+          />
+        </div>
+
+        <div class="md:col-span-2">
+          <button
+            type="submit"
+            data-loading-text="Mengunggah tampilan..."
+            class="min-h-[48px] px-5 py-2.5 rounded-control bg-brand-forest text-white font-bold text-sm hover:bg-brand-ink"
+          >
+            Simpan Logo &amp; Background Login
+          </button>
+        </div>
+      </form>
+    </section>
 
     <form action="/api/admin/menu-config" method="POST" class="space-y-6">
       <!-- Menu Warga -->

@@ -1,5 +1,6 @@
 ---
 import { isAdminRole } from '../lib/auth';
+import { loadBrandingConfig } from '../lib/branding';
 import BaseLayout from '../layouts/BaseLayout.astro';
 
 const { session } = Astro.locals;
@@ -7,23 +8,34 @@ if (session.profile) {
   return Astro.redirect(isAdminRole(session.profile.role) ? '/admin/rumah' : '/');
 }
 
+const branding = await loadBrandingConfig();
+const bgStyle = branding.loginBgUrl
+  ? `background-image: linear-gradient(rgba(20, 52, 27, 0.42), rgba(20, 52, 27, 0.56)), url('${branding.loginBgUrl.replace(/'/g, '%27')}'); background-size: cover; background-position: center;`
+  : undefined;
+
 const errorMsg = Astro.url.searchParams.get('error') ?? '';
 const statusParam = Astro.url.searchParams.get('status') ?? '';
 const prefillNik = Astro.url.searchParams.get('nik') ?? '';
 ---
 
 <BaseLayout title="Masuk Warga" description="Masuk ke portal warga Perumahan GVUB LCS menggunakan Nomor KTP dan Password.">
-  <main id="main-content" class="min-h-screen flex flex-col justify-center px-4 py-8 sm:px-6">
+  <main id="main-content" style={bgStyle} class="min-h-screen flex flex-col justify-center px-4 py-8 sm:px-6">
     <div class="w-full max-w-md mx-auto">
       <div class="mb-6 flex justify-center">
-        <img
-          src="/images/gvub-lcs-logo.svg"
-          alt="Perumahan GVUB LCS"
-          width="240"
-          height="120"
-          fetchpriority="high"
-          class="w-56 sm:w-64 h-auto"
-        />
+        <div
+          class:list={[
+            branding.loginBgUrl ? 'bg-white/95 rounded-card px-5 py-3 shadow-sm' : '',
+          ]}
+        >
+          <img
+            src={branding.logoUrl}
+            alt="Perumahan GVUB LCS"
+            width="240"
+            height="120"
+            fetchpriority="high"
+            class="max-h-24 w-56 sm:w-64 object-contain"
+          />
+        </div>
       </div>
 
       <section class="bg-white border border-brand-stone/70 rounded-card p-6 sm:p-7">

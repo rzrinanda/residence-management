@@ -20,7 +20,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
   if (
     pathname.startsWith('/admin/audit-log') ||
     pathname.startsWith('/admin/menu-config') ||
-    pathname.startsWith('/api/admin/menu-config')
+    pathname.startsWith('/api/admin/menu-config') ||
+    pathname.startsWith('/api/admin/branding')
   ) {
     if (!role) {
       if (pathname.startsWith('/api/')) {
