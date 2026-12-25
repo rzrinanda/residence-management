@@ -1,3 +1,4 @@
+import { isAdminRole } from '../../../lib/auth';
 import type { APIRoute } from 'astro';
 import { formatTransferDateTime, normalizeIndonesianPhone } from '../../../lib/billing';
 import { isSameOriginPost } from '../../../lib/domain';
@@ -12,7 +13,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
   }
 
   const { profile } = locals.session;
-  if (!profile || profile.role !== 'admin') {
+  if (!profile || !isAdminRole(profile.role)) {
     return new Response(JSON.stringify({ ok: false, error: 'Akses khusus Admin.' }), {
       status: 401,
       headers: { 'Content-Type': 'application/json' },

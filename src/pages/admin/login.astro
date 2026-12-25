@@ -1,9 +1,10 @@
 ---
+import { isAdminRole } from '../../lib/auth';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 
 const { session } = Astro.locals;
 if (session.profile) {
-  return Astro.redirect(session.profile.role === 'admin' ? '/admin/rumah' : '/');
+  return Astro.redirect(isAdminRole(session.profile.role) ? '/admin/rumah' : '/');
 }
 
 const errorMsg = Astro.url.searchParams.get('error') ?? '';
@@ -15,7 +16,7 @@ const prefillUsername = Astro.url.searchParams.get('username') ?? '';
   <main id="main-content" class="min-h-screen flex flex-col justify-center px-4 py-8 sm:px-6">
     <div class="w-full max-w-md mx-auto">
       <div class="mb-6 flex justify-center">
-        <a href="/login">
+        <a href="/admin/login">
           <img
             src="/images/gvub-lcs-logo.svg"
             alt="Perumahan GVUB LCS"

@@ -1,9 +1,10 @@
 ---
 import BaseLayout from './BaseLayout.astro';
 import MediaPopupModal from '../components/MediaPopupModal.astro';
-import type { UserHouse, UserProfile } from '../lib/auth';
+import { isAdminRole, isSuperAdminRole, type UserHouse, type UserProfile } from '../lib/auth';
 
 interface NavItem {
+  key?: string;
   href: string;
   label: string;
   shortLabel: string;
@@ -19,45 +20,60 @@ interface Props {
   pendingCount?: number;
 }
 
-const { title, currentPath, profile, house, pendingCount = 0 } = Astro.props;
-const isAdmin = profile.role === 'admin';
+const { title, currentPath, profile, house } = Astro.props;
+const isAdmin = isAdminRole(profile.role);
+const isSuperAdmin = isSuperAdminRole(profile.role);
 const unreadChangeCount = Astro.locals.session?.unreadChangeCount ?? 0;
+const pendingCount = Astro.props.pendingCount ?? Astro.locals.session?.pendingCount ?? 0;
+const disabledMenus = new Set(Astro.locals.session?.disabledMenus ?? []);
 
-const navItems: NavItem[] = isAdmin
+const rawNavItems: NavItem[] = isAdmin
   ? [
-      { href: '/admin/keuangan', label: 'Keuangan', shortLabel: 'Kas' },
-      { href: '/admin/tagihan', label: 'Tagihan & Bayar', shortLabel: 'Tagihan' },
-      { href: '/admin/rumah', label: 'Master Rumah', shortLabel: 'Rumah' },
+      { key: 'admin_keuangan', href: '/admin/keuangan', label: 'Keuangan', shortLabel: 'Kas' },
+      { key: 'admin_tagihan', href: '/admin/tagihan', label: 'Tagihan & Bayar', shortLabel: 'Tagihan' },
+      { key: 'admin_rumah', href: '/admin/rumah', label: 'Master Rumah', shortLabel: 'Rumah' },
       {
+        key: 'admin_pendaftaran',
         href: '/admin/pendaftaran',
         label: 'Persetujuan',
         shortLabel: 'Setuju',
         badgeCount: pendingCount,
         badgeLabel: 'menunggu persetujuan',
       },
-      { href: '/admin/warga', label: 'Data Warga', shortLabel: 'Warga' },
+      { key: 'admin_warga', href: '/admin/warga', label: 'Data Warga', shortLabel: 'Warga' },
       {
+        key: 'admin_riwayat',
         href: '/admin/riwayat',
         label: 'Riwayat & Notif',
         shortLabel: 'Riwayat',
         badgeCount: unreadChangeCount,
         badgeLabel: 'notifikasi perubahan belum dibaca',
       },
-      { href: '/admin/berita', label: 'Berita & Darurat', shortLabel: 'Berita' },
-      { href: '/admin/kesepakatan', label: 'Kesepakatan', shortLabel: 'Sepakat' },
-      { href: '/admin/logistik', label: 'Logistik', shortLabel: 'Logistik' },
-      { href: '/admin/pengurus', label: 'Kepengurusan', shortLabel: 'Pengurus' },
+      { key: 'admin_berita', href: '/admin/berita', label: 'Berita & Darurat', shortLabel: 'Berita' },
+      { key: 'admin_kesepakatan', href: '/admin/kesepakatan', label: 'Kesepakatan', shortLabel: 'Sepakat' },
+      { key: 'admin_logistik', href: '/admin/logistik', label: 'Logistik', shortLabel: 'Logistik' },
+      { key: 'admin_pengurus', href: '/admin/pengurus', label: 'Kepengurusan', shortLabel: 'Pengurus' },
+      ...(isSuperAdmin
+        ? [
+            { href: '/admin/audit-log', label: 'Audit Log', shortLabel: 'Audit' },
+            { href: '/admin/menu-config', label: 'Kelola Menu', shortLabel: 'Menu' },
+          ]
+        : []),
       { href: '/', label: 'Beranda', shortLabel: 'Home' },
     ]
   : [
       { href: '/', label: 'Beranda', shortLabel: 'Beranda' },
-      { href: '/pembayaran', label: 'Pembayaran', shortLabel: 'Bayar' },
-      { href: '/kas', label: 'Kas Komplek', shortLabel: 'Kas' },
-      { href: '/kesepakatan', label: 'Kesepakatan', shortLabel: 'Sepakat' },
-      { href: '/logistik', label: 'Logistik', shortLabel: 'Logistik' },
-      { href: '/profil', label: 'Data Keluarga', shortLabel: 'Keluarga' },
-      { href: '/riwayat', label: 'Riwayat Data', shortLabel: 'Riwayat' },
+      { key: 'pembayaran', href: '/pembayaran', label: 'Pembayaran', shortLabel: 'Bayar' },
+      { key: 'kas', href: '/kas', label: 'Kas Komplek', shortLabel: 'Kas' },
+      { key: 'kesepakatan', href: '/kesepakatan', label: 'Kesepakatan', shortLabel: 'Sepakat' },
+      { key: 'logistik', href: '/logistik', label: 'Logistik', shortLabel: 'Logistik' },
+      { key: 'profil', href: '/profil', label: 'Data Keluarga', shortLabel: 'Keluarga' },
+      { key: 'riwayat', href: '/riwayat', label: 'Riwayat Data', shortLabel: 'Riwayat' },
     ];
+
+const navItems: NavItem[] = rawNavItems.filter(
+  (item) => !item.key || !disabledMenus.has(item.key),
+);
 
 function isActive(href: string): boolean {
   if (href === '/') return currentPath === '/';
@@ -67,9 +83,9 @@ function isActive(href: string): boolean {
 
 <BaseLayout title={title}>
   <div class="min-h-screen md:flex">
-    <!-- Desktop Sidebar Shell (deliberate visual hierarchy, real Sprint 1 destinations only) -->
+    <!-- Desktop Sidebar Shell (persistent across cross-document view transitions) -->
     <aside
-      class="hidden md:flex md:w-64 md:flex-col md:border-r md:border-brand-stone/60 md:bg-white md:sticky md:top-0 md:h-screen"
+      class="vt-sidebar hidden md:flex md:w-64 md:flex-col md:border-r md:border-brand-stone/60 md:bg-white md:sticky md:top-0 md:h-screen"
       aria-label="Navigasi desktop"
     >
       <div class="px-5 py-5 border-b border-brand-stone/50">
@@ -124,7 +140,7 @@ function isActive(href: string): boolean {
         </p>
         <p class="text-xs text-brand-muted mt-0.5">
           {isAdmin
-            ? `Admin${profile.username ? ` (@${profile.username})` : ''}`
+            ? `${isSuperAdmin ? 'Superadmin' : 'Admin'}${profile.username ? ` (@${profile.username})` : ''}`
             : house
               ? `Unit ${house.display_label}`
               : 'Kepala Keluarga'}
@@ -143,7 +159,7 @@ function isActive(href: string): boolean {
     <!-- Main Column -->
     <div class="flex-1 flex flex-col min-w-0">
       <!-- Compact Mobile Top Header -->
-      <header class="md:hidden sticky top-0 z-30 bg-white border-b border-brand-stone/60 px-4 py-2.5 flex items-center justify-between gap-3">
+      <header class="vt-mobile-header md:hidden sticky top-0 z-30 bg-white border-b border-brand-stone/60 px-4 py-2.5 flex items-center justify-between gap-3">
         <a href={isAdmin ? '/admin/rumah' : '/'} class="shrink-0">
           <img
             src="/images/gvub-lcs-logo.svg"
@@ -156,7 +172,7 @@ function isActive(href: string): boolean {
         </a>
         <div class="flex items-center gap-2 min-w-0">
           <span class="text-xs font-bold text-brand-ink truncate">
-            {isAdmin ? 'Admin' : house ? house.display_label : 'Warga'}
+            {isAdmin ? (isSuperAdmin ? 'Superadmin' : 'Admin') : house ? house.display_label : 'Warga'}
           </span>
           <form action="/api/auth/logout" method="POST">
             <button
@@ -169,17 +185,17 @@ function isActive(href: string): boolean {
         </div>
       </header>
 
-      <main id="main-content" class="flex-1 w-full max-w-6xl mx-auto px-4 py-5 md:px-8 md:py-8 has-bottom-nav">
+      <main id="main-content" class="vt-main flex-1 w-full max-w-6xl mx-auto px-4 py-5 md:px-8 md:py-8 has-bottom-nav">
         <slot />
       </main>
     </div>
 
     <!-- Mobile Fixed Bottom Navigation (compact, 44px+ targets, safe-area aware) -->
     <nav
-      class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-brand-stone/70 px-2 pt-1.5 pb-[calc(0.45rem+env(safe-area-inset-bottom,0px))]"
+      class="vt-mobile-nav md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-brand-stone/70 px-2 pt-1.5 pb-[calc(0.45rem+env(safe-area-inset-bottom,0px))]"
       aria-label="Navigasi bawah"
     >
-      <ul class="mobile-nav-scroll flex items-center justify-between gap-1 overflow-x-auto">
+      <ul id="mobile-bottom-nav-list" class="mobile-nav-scroll flex items-center justify-between gap-1 overflow-x-auto">
         {
           navItems.map((item) => {
             const active = isActive(item.href);
@@ -217,10 +233,41 @@ function isActive(href: string): boolean {
 
   <script is:inline>
     (function () {
-      var activeMobileLink = document.querySelector('nav[aria-label="Navigasi bawah"] a[aria-current="page"]');
-      if (activeMobileLink && typeof activeMobileLink.scrollIntoView === 'function') {
-        activeMobileLink.scrollIntoView({ inline: 'center', block: 'nearest' });
+      var list = document.getElementById('mobile-bottom-nav-list');
+      if (!list) return;
+
+      // Restore previous horizontal scroll position so mobile nav never jumps back to 0 between taps
+      try {
+        var saved = window.sessionStorage.getItem('gvub_mobile_nav_scroll');
+        if (saved !== null) {
+          var parsed = parseInt(saved, 10);
+          if (!isNaN(parsed) && parsed >= 0) list.scrollLeft = parsed;
+        }
+      } catch (e) {
+        // ignore storage errors
       }
+
+      var activeMobileLink = list.querySelector('a[aria-current="page"]');
+      if (activeMobileLink) {
+        var listRect = list.getBoundingClientRect();
+        var itemRect = activeMobileLink.getBoundingClientRect();
+        var isClipped = itemRect.left < listRect.left + 8 || itemRect.right > listRect.right - 8;
+        if (isClipped && typeof activeMobileLink.scrollIntoView === 'function') {
+          activeMobileLink.scrollIntoView({ inline: 'center', block: 'nearest' });
+        }
+      }
+
+      list.addEventListener(
+        'scroll',
+        function () {
+          try {
+            window.sessionStorage.setItem('gvub_mobile_nav_scroll', String(Math.round(list.scrollLeft)));
+          } catch (e) {
+            // ignore storage errors
+          }
+        },
+        { passive: true },
+      );
     })();
   </script>
 </BaseLayout>

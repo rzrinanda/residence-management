@@ -56,14 +56,23 @@ export function createSupabaseServerClient(
   });
 }
 
+let cachedAdminClient: { key: string; client: SupabaseClient } | null = null;
+
 export function createSupabaseAdminClient(): SupabaseClient | null {
   const { url, serviceRoleKey } = getSupabaseConfig();
   if (!url || !serviceRoleKey) return null;
 
-  return createClient(url, serviceRoleKey, {
+  const cacheKey = `${url}|${serviceRoleKey}`;
+  if (cachedAdminClient && cachedAdminClient.key === cacheKey) {
+    return cachedAdminClient.client;
+  }
+
+  const client = createClient(url, serviceRoleKey, {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
     },
   });
+  cachedAdminClient = { key: cacheKey, client };
+  return client;
 }

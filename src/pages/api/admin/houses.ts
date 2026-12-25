@@ -1,3 +1,4 @@
+import { isAdminRole } from '../../../lib/auth';
 import type { APIRoute } from 'astro';
 import {
   buildHouseCode,
@@ -20,7 +21,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
     return new Response('Permintaan tidak diizinkan.', { status: 403 });
   }
 
-  if (!locals.session.profile || locals.session.profile.role !== 'admin') {
+  if (!locals.session.profile || !isAdminRole(locals.session.profile.role)) {
     return new Response(null, { status: 303, headers: { Location: '/login' } });
   }
 

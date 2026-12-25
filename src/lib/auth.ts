@@ -1,9 +1,27 @@
 import type { AstroCookies } from 'astro';
+import { sanitizeDisabledMenus } from './menu-config';
+import {
+  clearSessionCacheCookie,
+  computeAuthCookieFingerprint,
+  decodeSessionCacheCookie,
+  SESSION_CACHE_COOKIE,
+  writeSessionCacheCookie,
+} from './session-cache';
 import { createSupabaseServerClient, getSupabaseConfig } from './supabase';
+
+export type UserRole = 'user' | 'admin' | 'superadmin';
+
+export function isAdminRole(role: string | null | undefined): boolean {
+  return role === 'admin' || role === 'superadmin';
+}
+
+export function isSuperAdminRole(role: string | null | undefined): boolean {
+  return role === 'superadmin';
+}
 
 export interface UserProfile {
   id: string;
-  role: 'admin' | 'user';
+  role: UserRole;
   nik: string | null;
   username: string | null;
   full_name: string;
@@ -30,6 +48,8 @@ export interface SessionContext {
   house: UserHouse | null;
   houseRole: 'head' | 'member' | null;
   unreadChangeCount: number;
+  pendingCount: number;
+  disabledMenus: string[];
 }
 
 export async function loadSessionContext(
@@ -46,7 +66,56 @@ export async function loadSessionContext(
       house: null,
       houseRole: null,
       unreadChangeCount: 0,
+      pendingCount: 0,
+      disabledMenus: [],
     };
+  }
+
+  const cookieHeader = request.headers.get('Cookie') ?? '';
+  // Fast-path: avoid instantiating Supabase client or calling Auth API when no Supabase auth cookie exists
+  if (!cookieHeader.includes('sb-')) {
+    return {
+      supabaseConfigured: true,
+      adminClientReady: cfg.isAdminReady,
+      userId: null,
+      profile: null,
+      house: null,
+      houseRole: null,
+      unreadChangeCount: 0,
+      pendingCount: 0,
+      disabledMenus: [],
+    };
+  }
+
+  const url = new URL(request.url);
+  const isGetPage =
+    (request.method === 'GET' || request.method === 'HEAD') &&
+    !url.pathname.startsWith('/api/') &&
+    !url.pathname.startsWith('/kuitansi/') &&
+    url.pathname !== '/login' &&
+    url.pathname !== '/admin/login' &&
+    url.pathname !== '/daftar';
+  const hasFreshRedirectFlag = url.searchParams.has('notice') || url.searchParams.has('error');
+  const cacheSecret = cfg.serviceRoleKey || cfg.publishableKey;
+  const authFingerprint = computeAuthCookieFingerprint(cookieHeader);
+
+  // Fast-path for smooth menu-to-menu GET page transitions using signed HTTP-only cookie cache (60s TTL)
+  if (isGetPage && !hasFreshRedirectFlag && authFingerprint) {
+    const rawCache = cookies.get(SESSION_CACHE_COOKIE)?.value;
+    const cached = decodeSessionCacheCookie(rawCache, authFingerprint, cacheSecret);
+    if (cached) {
+      return {
+        supabaseConfigured: true,
+        adminClientReady: cfg.isAdminReady,
+        userId: cached.userId,
+        profile: cached.profile,
+        house: cached.house,
+        houseRole: cached.houseRole,
+        unreadChangeCount: cached.unreadChangeCount,
+        pendingCount: cached.pendingCount,
+        disabledMenus: sanitizeDisabledMenus(cached.disabledMenus),
+      };
+    }
   }
 
   const supabase = createSupabaseServerClient(request, cookies);
@@ -59,11 +128,14 @@ export async function loadSessionContext(
       house: null,
       houseRole: null,
       unreadChangeCount: 0,
+      pendingCount: 0,
+      disabledMenus: [],
     };
   }
 
   const { data: userData, error: userErr } = await supabase.auth.getUser();
   if (userErr || !userData.user) {
+    clearSessionCacheCookie(cookies);
     return {
       supabaseConfigured: true,
       adminClientReady: cfg.isAdminReady,
@@ -72,6 +144,8 @@ export async function loadSessionContext(
       house: null,
       houseRole: null,
       unreadChangeCount: 0,
+      pendingCount: 0,
+      disabledMenus: [],
     };
   }
 
@@ -83,6 +157,7 @@ export async function loadSessionContext(
     .maybeSingle();
 
   if (!profile || !profile.is_active) {
+    clearSessionCacheCookie(cookies);
     return {
       supabaseConfigured: true,
       adminClientReady: cfg.isAdminReady,
@@ -91,10 +166,16 @@ export async function loadSessionContext(
       house: null,
       houseRole: null,
       unreadChangeCount: 0,
+      pendingCount: 0,
+      disabledMenus: [],
     };
   }
 
-  const [{ data: membership }, { data: directHouse }, unreadRes] = await Promise.all([
+  const isApiPath = url.pathname.startsWith('/api/');
+  const profileIsAdmin = isAdminRole(profile.role);
+  const needAdminCounts = profileIsAdmin && !isApiPath;
+
+  const [{ data: membership }, settingsRes, unreadRes, pendingRegRes, pendingStatusRes] = await Promise.all([
     supabase
       .from('house_users')
       .select(
@@ -102,26 +183,70 @@ export async function loadSessionContext(
       )
       .eq('user_id', userId)
       .maybeSingle(),
-    supabase
-      .from('houses')
-      .select('id, block, house_number, display_label, status, occupancy_type, deactivated_reason')
-      .eq('head_of_household_id', userId)
-      .maybeSingle(),
-    profile.role === 'admin'
+    !isApiPath
+      ? supabase.from('app_settings').select('disabled_menus').eq('id', 1).maybeSingle()
+      : Promise.resolve({ data: null }),
+    needAdminCounts
       ? supabase
           .from('resident_change_logs')
           .select('*', { count: 'exact', head: true })
           .eq('is_read_by_admin', false)
       : Promise.resolve({ count: 0 }),
+    needAdminCounts
+      ? supabase
+          .from('registration_requests')
+          .select('*', { count: 'exact', head: true })
+          .eq('status', 'pending_approval')
+      : Promise.resolve({ count: 0 }),
+    needAdminCounts
+      ? supabase
+          .from('house_status_requests')
+          .select('*', { count: 'exact', head: true })
+          .eq('status', 'pending')
+      : Promise.resolve({ count: 0 }),
   ]);
 
-  const memberHouse = (membership?.houses as unknown as UserHouse | null) ?? null;
-  const resolvedHouse = memberHouse ?? ((directHouse as UserHouse | null) ?? null);
-  const resolvedRole: 'head' | 'member' | null = membership?.member_role
+  let resolvedHouse = (membership?.houses as unknown as UserHouse | null) ?? null;
+  let resolvedRole: 'head' | 'member' | null = membership?.member_role
     ? (membership.member_role as 'head' | 'member')
-    : directHouse
-      ? 'head'
-      : null;
+    : null;
+
+  // Fallback to legacy houses.head_of_household_id only when house_users has no row
+  if (!resolvedHouse && !profileIsAdmin) {
+    const { data: directHouse } = await supabase
+      .from('houses')
+      .select('id, block, house_number, display_label, status, occupancy_type, deactivated_reason')
+      .eq('head_of_household_id', userId)
+      .maybeSingle();
+    if (directHouse) {
+      resolvedHouse = directHouse as UserHouse;
+      resolvedRole = 'head';
+    }
+  }
+
+  const unreadChangeCount = unreadRes.count ?? 0;
+  const pendingCount = (pendingRegRes.count ?? 0) + (pendingStatusRes.count ?? 0);
+  const disabledMenus = sanitizeDisabledMenus(
+    (settingsRes.data as { disabled_menus?: unknown } | null)?.disabled_menus,
+  );
+
+  if (isGetPage && authFingerprint && cacheSecret) {
+    writeSessionCacheCookie(
+      cookies,
+      {
+        userId,
+        profile: profile as UserProfile,
+        house: resolvedHouse,
+        houseRole: resolvedRole,
+        unreadChangeCount,
+        pendingCount,
+        disabledMenus,
+      },
+      authFingerprint,
+      cacheSecret,
+      import.meta.env.PROD,
+    );
+  }
 
   return {
     supabaseConfigured: true,
@@ -130,6 +255,8 @@ export async function loadSessionContext(
     profile: profile as UserProfile,
     house: resolvedHouse,
     houseRole: resolvedRole,
-    unreadChangeCount: unreadRes.count ?? 0,
+    unreadChangeCount,
+    pendingCount,
+    disabledMenus,
   };
 }

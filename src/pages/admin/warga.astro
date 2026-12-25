@@ -1,4 +1,5 @@
 ---
+import { isAdminRole } from '../../lib/auth';
 import AppShell from '../../layouts/AppShell.astro';
 import { OCCUPANCY_LABELS } from '../../lib/history';
 import { evaluateProfileCompleteness } from '../../lib/profile-completeness';
@@ -9,7 +10,7 @@ const { session } = Astro.locals;
 if (!session.profile) {
   return Astro.redirect('/admin/login');
 }
-if (session.profile.role !== 'admin') {
+if (!isAdminRole(session.profile.role)) {
   return Astro.redirect('/');
 }
 

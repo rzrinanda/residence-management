@@ -425,6 +425,29 @@ if (stepParam === 'password' && nikParam && houseParam && admin) {
   </main>
 
   {
+    showPasswordStep && (
+      <script is:inline>
+        (function () {
+          var pwd = document.getElementById('new-password');
+          var confirmPwd = document.getElementById('confirm-password');
+          if (!pwd || !confirmPwd) return;
+
+          function checkMatch() {
+            if (confirmPwd.value && pwd.value !== confirmPwd.value) {
+              confirmPwd.setCustomValidity('Konfirmasi password belum sama dengan password baru.');
+            } else {
+              confirmPwd.setCustomValidity('');
+            }
+          }
+
+          pwd.addEventListener('input', checkMatch);
+          confirmPwd.addEventListener('input', checkMatch);
+        })();
+      </script>
+    )
+  }
+
+  {
     !showPasswordStep && blockOrder.length > 0 && (
       <script is:inline define:vars={{ housesByBlock }}>
         (function () {

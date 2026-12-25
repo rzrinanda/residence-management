@@ -1,3 +1,4 @@
+import { isAdminRole } from '../../../lib/auth';
 import type { APIRoute } from 'astro';
 import { randomBytes } from 'node:crypto';
 import {
@@ -21,7 +22,7 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
   }
 
   const { session } = locals;
-  if (!session.profile || session.profile.role !== 'admin') {
+  if (!session.profile || !isAdminRole(session.profile.role)) {
     return new Response(null, { status: 303, headers: { Location: '/admin/login' } });
   }
 
@@ -149,15 +150,15 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
     }
   }
 
-  // 3. Record audit trail in resident_change_logs
-  await admin.from('resident_change_logs').insert({
+  // 3. Record audit trail in resident_change_logs using actual schema columns
+  const { error: logErr } = await admin.from('resident_change_logs').insert({
     house_id: house.id,
     actor_id: session.profile.id,
-    actor_name: session.profile.full_name || session.profile.username || 'Admin',
-    category: 'profile',
+    category: 'profil',
+    action: 'admin_reset_password',
     summary: `Admin mereset password akun ${targetProfile.full_name || 'Warga'} (NIK ${maskNik(targetProfile.nik)}) untuk aktivasi ulang`,
-    details: {
-      action: 'admin_reset_password',
+    after_data: {
+      actor_name: session.profile.full_name || session.profile.username || 'Admin',
       target_user_id: targetUserId,
       target_nik_masked: maskNik(targetProfile.nik),
       confirmed_by_username: session.profile.username,
@@ -166,6 +167,9 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
     read_by: session.profile.id,
     read_at: nowIso,
   });
+  if (logErr) {
+    console.error('[reset-user-password] failed to insert audit log:', logErr.message);
+  }
 
   return redirectWarga({
     notice: `Password untuk ${targetProfile.full_name || 'Warga'} (${house.display_label}) berhasil direset. Minta warga membuka halaman Daftar / Aktivasi Warga lalu masukkan Nomor KTP dan Nomor Rumah untuk membuat password baru.`,

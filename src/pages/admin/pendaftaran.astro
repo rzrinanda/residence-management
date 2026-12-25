@@ -1,4 +1,5 @@
 ---
+import { isAdminRole } from '../../lib/auth';
 import AppShell from '../../layouts/AppShell.astro';
 import { createSupabaseServerClient } from '../../lib/supabase';
 import { maskNik } from '../../lib/domain';
@@ -7,7 +8,7 @@ const { session } = Astro.locals;
 if (!session.profile) {
   return Astro.redirect('/admin/login');
 }
-if (session.profile.role !== 'admin') {
+if (!isAdminRole(session.profile.role)) {
   return Astro.redirect('/');
 }
 

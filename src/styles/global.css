@@ -2,6 +2,91 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Cross-document view transitions for smooth, gapless menu-to-menu navigation */
+@view-transition {
+  navigation: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @view-transition {
+    navigation: none;
+  }
+}
+
+.vt-sidebar {
+  view-transition-name: app-sidebar;
+}
+
+.vt-mobile-header {
+  view-transition-name: app-mobile-header;
+}
+
+.vt-mobile-nav {
+  view-transition-name: app-mobile-nav;
+}
+
+.vt-main {
+  view-transition-name: app-main;
+}
+
+::view-transition-old(app-sidebar),
+::view-transition-new(app-sidebar),
+::view-transition-old(app-mobile-header),
+::view-transition-new(app-mobile-header),
+::view-transition-old(app-mobile-nav),
+::view-transition-new(app-mobile-nav) {
+  animation: none;
+}
+
+::view-transition-old(app-main) {
+  animation: 140ms ease-out both vt-fade-out;
+}
+
+::view-transition-new(app-main) {
+  animation: 180ms ease-out both vt-fade-in;
+}
+
+@keyframes vt-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes vt-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Lightweight instant feedback bar during slow-network menu transitions */
+#nav-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #1f5829, #509c3b);
+  transform-origin: left center;
+  transform: scaleX(0);
+  opacity: 0;
+  z-index: 9999;
+  pointer-events: none;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease;
+}
+
+#nav-progress.is-loading {
+  opacity: 1;
+  transform: scaleX(0.78);
+}
+
 @layer base {
   html {
     background-color: #fcfcf3;

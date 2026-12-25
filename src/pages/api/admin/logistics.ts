@@ -1,3 +1,4 @@
+import { isAdminRole } from '../../../lib/auth';
 import type { APIRoute } from 'astro';
 import { isSameOriginPost } from '../../../lib/domain';
 import { uploadPublicMediaImage, uploadPublicMediaVideo } from '../../../lib/media';
@@ -27,7 +28,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
   }
 
   const { profile } = locals.session;
-  if (!profile || profile.role !== 'admin') {
+  if (!profile || !isAdminRole(profile.role)) {
     return new Response(null, { status: 303, headers: { Location: '/admin/login' } });
   }
 

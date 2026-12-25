@@ -1,4 +1,5 @@
 ---
+import { isAdminRole } from '../../lib/auth';
 import AppShell from '../../layouts/AppShell.astro';
 import WhatsAppReminderPanel, {
   type ReminderBillItem,
@@ -17,7 +18,7 @@ const { session } = Astro.locals;
 if (!session.profile) {
   return Astro.redirect('/admin/login');
 }
-if (session.profile.role !== 'admin') {
+if (!isAdminRole(session.profile.role)) {
   return Astro.redirect('/');
 }
 

@@ -1,5 +1,6 @@
+import { isAdminRole } from '../../../lib/auth';
 import type { APIRoute } from 'astro';
-import { isSameOriginPost } from '../../../lib/domain';
+import { getWibTodayIso, isSameOriginPost, isValidIsoDate } from '../../../lib/domain';
 import { EXPENSE_CATEGORIES } from '../../../lib/finance';
 import { uploadPublicMediaImage } from '../../../lib/media';
 import { createSupabaseServerClient } from '../../../lib/supabase';
@@ -16,7 +17,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
   if (!isSameOriginPost(request, url)) {
     return new Response('Permintaan tidak diizinkan.', { status: 403 });
   }
-  if (!locals.session.profile || locals.session.profile.role !== 'admin') {
+  if (!locals.session.profile || !isAdminRole(locals.session.profile.role)) {
     return new Response(null, { status: 303, headers: { Location: '/admin/login' } });
   }
 
@@ -29,7 +30,11 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
   const action = String(form.get('action') ?? '');
 
   if (action === 'add') {
-    const expense_date = String(form.get('expense_date') ?? '').trim() || new Date().toISOString().slice(0, 10);
+    const rawDate = String(form.get('expense_date') ?? '').trim();
+    if (rawDate && !isValidIsoDate(rawDate)) {
+      return redirectKeuangan({ error: 'Format tanggal pengeluaran tidak valid (YYYY-MM-DD).' });
+    }
+    const expense_date = rawDate || getWibTodayIso();
     const rawCat = String(form.get('category') ?? 'operasional');
     const category = Object.prototype.hasOwnProperty.call(EXPENSE_CATEGORIES, rawCat) ? rawCat : 'operasional';
     const amount = Number.parseInt(String(form.get('amount') ?? '0'), 10) || 0;

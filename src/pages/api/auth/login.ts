@@ -1,3 +1,4 @@
+import { isAdminRole } from '../../../lib/auth';
 import type { APIRoute } from 'astro';
 import {
   adminUsernameToInternalEmail,
@@ -53,8 +54,12 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
 
     if (error || !data.user) {
+      const isRateLimited =
+        error?.status === 429 || (error?.message ?? '').toLowerCase().includes('rate limit');
       return redirectTo('/admin/login', {
-        error: 'Username Admin atau Password tidak sesuai.',
+        error: isRateLimited
+          ? 'Permintaan masuk sedang padat. Silakan tunggu beberapa detik lalu coba lagi.'
+          : 'Username Admin atau Password tidak sesuai.',
         username: rawUsername,
       });
     }
@@ -65,7 +70,7 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
       .eq('id', data.user.id)
       .maybeSingle();
 
-    if (!profile || !profile.is_active || profile.role !== 'admin') {
+    if (!profile || !profile.is_active || !isAdminRole(profile.role)) {
       await supabase.auth.signOut();
       return redirectTo('/admin/login', {
         error: 'Akun ini tidak memiliki akses Admin aktif.',
@@ -93,8 +98,12 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
 
   if (error || !data.user) {
+    const isRateLimited =
+      error?.status === 429 || (error?.message ?? '').toLowerCase().includes('rate limit');
     return redirectTo('/login', {
-      error: 'Nomor KTP atau Password tidak sesuai. Jika baru mendaftar, selesaikan aktivasi di halaman Daftar.',
+      error: isRateLimited
+        ? 'Server autentikasi sedang padat karena banyak warga masuk bersamaan. Silakan tunggu beberapa detik lalu coba lagi.'
+        : 'Nomor KTP atau Password tidak sesuai. Jika baru mendaftar, selesaikan aktivasi di halaman Daftar.',
       nik,
     });
   }

@@ -1,3 +1,4 @@
+import { isAdminRole } from '../../../lib/auth';
 import type { APIRoute } from 'astro';
 import { buildReceiptNumber } from '../../../lib/billing';
 import { isSameOriginPost } from '../../../lib/domain';
@@ -15,7 +16,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
   if (!isSameOriginPost(request, url)) {
     return new Response('Permintaan tidak diizinkan.', { status: 403 });
   }
-  if (!locals.session.profile || locals.session.profile.role !== 'admin') {
+  if (!locals.session.profile || !isAdminRole(locals.session.profile.role)) {
     return new Response(null, { status: 303, headers: { Location: '/admin/login' } });
   }
 
@@ -50,40 +51,66 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
     const year = billMeta?.billing_year ?? new Date().getFullYear();
     const month = billMeta?.billing_month ?? new Date().getMonth() + 1;
 
-    // Count confirmed payments in this period + 1 for readable sequential receipt number
-    const { count: confirmedCount } = await supabase
-      .from('payments')
-      .select('*', { count: 'exact', head: true })
-      .eq('status', 'confirmed');
+    // Retry up to 3 times if concurrent confirmation collides on receipt_number unique constraint
+    let receiptNumber = '';
+    let confirmedRowId: string | null = null;
+    let lastErr: { code?: string; message: string } | null = null;
 
-    const receiptNumber = buildReceiptNumber(year, month, (confirmedCount ?? 0) + 1);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const { count: confirmedCount } = await supabase
+        .from('payments')
+        .select('*', { count: 'exact', head: true })
+        .eq('status', 'confirmed');
 
-    const { error: updPayErr } = await supabase
-      .from('payments')
-      .update({
-        status: 'confirmed',
-        receipt_number: receiptNumber,
-        verified_by: locals.session.profile.id,
-        verified_at: new Date().toISOString(),
-        rejection_reason: '',
-      })
-      .eq('id', payment.id);
+      receiptNumber = buildReceiptNumber(year, month, (confirmedCount ?? 0) + 1 + attempt);
 
-    if (updPayErr) {
-      return redirectTagihan({ error: `Gagal mengonfirmasi pembayaran: ${updPayErr.message}` });
+      const { data: updatedPay, error: updPayErr } = await supabase
+        .from('payments')
+        .update({
+          status: 'confirmed',
+          receipt_number: receiptNumber,
+          verified_by: locals.session.profile.id,
+          verified_at: new Date().toISOString(),
+          rejection_reason: '',
+        })
+        .eq('id', payment.id)
+        .eq('status', 'pending_verification')
+        .select('id')
+        .maybeSingle();
+
+      if (!updPayErr) {
+        confirmedRowId = updatedPay?.id ?? null;
+        lastErr = null;
+        break;
+      }
+      lastErr = updPayErr;
+      if (updPayErr.code !== '23505') break;
     }
 
-    await supabase
+    if (lastErr) {
+      return redirectTagihan({ error: `Gagal mengonfirmasi pembayaran: ${lastErr.message}` });
+    }
+    if (!confirmedRowId) {
+      return redirectTagihan({ error: 'Pembayaran sudah diproses oleh admin lain.' });
+    }
+
+    const { error: billUpdErr } = await supabase
       .from('billing_items')
       .update({ status: 'paid' })
       .eq('id', payment.billing_item_id);
+
+    if (billUpdErr) {
+      return redirectTagihan({
+        error: `E-Kuitansi ${receiptNumber} terbit, tetapi status tagihan gagal diperbarui: ${billUpdErr.message}`,
+      });
+    }
 
     return redirectTagihan({
       notice: `Pembayaran dikonfirmasi dan E-Kuitansi ${receiptNumber} telah diterbitkan.`,
     });
   }
 
-  const { error: rejErr } = await supabase
+  const { data: rejectedPay, error: rejErr } = await supabase
     .from('payments')
     .update({
       status: 'rejected',
@@ -91,16 +118,26 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
       verified_at: new Date().toISOString(),
       rejection_reason: rejectionReason || 'Bukti transfer tidak terbaca atau nominal tidak sesuai.',
     })
-    .eq('id', payment.id);
+    .eq('id', payment.id)
+    .eq('status', 'pending_verification')
+    .select('id')
+    .maybeSingle();
 
   if (rejErr) {
     return redirectTagihan({ error: `Gagal menolak pembayaran: ${rejErr.message}` });
   }
+  if (!rejectedPay) {
+    return redirectTagihan({ error: 'Pembayaran sudah diproses oleh admin lain.' });
+  }
 
-  await supabase
+  const { error: billRejErr } = await supabase
     .from('billing_items')
     .update({ status: 'rejected' })
     .eq('id', payment.billing_item_id);
+
+  if (billRejErr) {
+    return redirectTagihan({ error: `Pembayaran ditolak, tetapi status tagihan gagal diperbarui: ${billRejErr.message}` });
+  }
 
   return redirectTagihan({
     notice: 'Pembayaran ditolak. Warga dapat mengunggah ulang bukti transfer di halaman Pembayaran.',

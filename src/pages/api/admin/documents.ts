@@ -1,3 +1,4 @@
+import { isAdminRole } from '../../../lib/auth';
 import type { APIRoute } from 'astro';
 import { isSameOriginPost } from '../../../lib/domain';
 import { createSupabaseServerClient } from '../../../lib/supabase';
@@ -15,8 +16,8 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
     return new Response('Permintaan tidak diizinkan.', { status: 403 });
   }
 
-  if (!locals.session.profile || locals.session.profile.role !== 'admin') {
-    return new Response(null, { status: 303, headers: { Location: '/login' } });
+  if (!locals.session.profile || !isAdminRole(locals.session.profile.role)) {
+    return new Response(null, { status: 303, headers: { Location: '/admin/login' } });
   }
 
   const supabase = createSupabaseServerClient(request, cookies);
@@ -25,13 +26,14 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
   }
 
   const form = await request.formData();
-  const docId = String(form.get('doc_id') ?? '');
-  const decision = String(form.get('decision') ?? '') === 'verified' ? 'verified' : 'rejected';
+  const docId = String(form.get('doc_id') ?? '').trim();
+  const decisionRaw = String(form.get('decision') ?? '').trim();
   const notes = String(form.get('notes') ?? '').trim().slice(0, 200);
 
-  if (!docId) {
-    return redirectWarga({ error: 'ID dokumen tidak valid.' });
+  if (!docId || (decisionRaw !== 'verified' && decisionRaw !== 'rejected')) {
+    return redirectWarga({ error: 'ID dokumen atau pilihan verifikasi tidak valid.' });
   }
+  const decision = decisionRaw;
 
   const { error } = await supabase
     .from('resident_documents')

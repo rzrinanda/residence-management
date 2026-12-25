@@ -1,6 +1,7 @@
+import { isAdminRole } from '../../../lib/auth';
 import type { APIRoute } from 'astro';
 import { filterBillableActiveHouses, formatBillingPeriod } from '../../../lib/billing';
-import { isSameOriginPost } from '../../../lib/domain';
+import { isSameOriginPost, isValidIsoDate } from '../../../lib/domain';
 import { createSupabaseServerClient } from '../../../lib/supabase';
 
 function redirectTagihan(params: Record<string, string>): Response {
@@ -15,7 +16,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
   if (!isSameOriginPost(request, url)) {
     return new Response('Permintaan tidak diizinkan.', { status: 403 });
   }
-  if (!locals.session.profile || locals.session.profile.role !== 'admin') {
+  if (!locals.session.profile || !isAdminRole(locals.session.profile.role)) {
     return new Response(null, { status: 303, headers: { Location: '/admin/login' } });
   }
 
@@ -59,6 +60,9 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
     }
 
     const periodLabel = formatBillingPeriod(billingYear, billingMonth);
+    if (dueDateRaw && !isValidIsoDate(dueDateRaw)) {
+      return redirectTagihan({ error: 'Format tanggal jatuh tempo tidak valid (YYYY-MM-DD).' });
+    }
     const dueDate = dueDateRaw || `${billingYear}-${String(billingMonth).padStart(2, '0')}-20`;
 
     // Check existing monthly bills for this period to avoid duplicates cleanly
@@ -97,6 +101,13 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
 
     const { error: insErr } = await supabase.from('billing_items').insert(toInsert);
     if (insErr) {
+      if (insErr.code === '23505') {
+        return redirectTagihan({
+          year: String(billingYear),
+          month: String(billingMonth),
+          notice: `Sebagian atau seluruh tagihan periode ${periodLabel} sudah dibuat oleh permintaan lain secara bersamaan.`,
+        });
+      }
       return redirectTagihan({ error: `Gagal membuat tagihan massal: ${insErr.message}` });
     }
 

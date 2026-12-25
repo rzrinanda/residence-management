@@ -332,3 +332,39 @@ export function isSameOriginPost(request: Request, url: URL): boolean {
   }
   return origin === url.origin;
 }
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function isValidIsoDate(raw: string): boolean {
+  const s = raw.trim();
+  if (!ISO_DATE_RE.test(s)) return false;
+  const [y, m, d] = s.split('-').map((n) => Number.parseInt(n, 10));
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+export function getWibTodayIso(now: Date = new Date()): string {
+  const wibMs = now.getTime() + 7 * 60 * 60 * 1000;
+  return new Date(wibMs).toISOString().slice(0, 10);
+}
+
+export function getNextMonthStartIso(year: number, month: number): string {
+  const nextYear = month === 12 ? year + 1 : year;
+  const nextMonth = month === 12 ? 1 : month + 1;
+  return `${nextYear}-${String(nextMonth).padStart(2, '0')}-01`;
+}
+
+export function sanitizeCsvCell(value: unknown): string {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? String(value) : '';
+  }
+  let str = String(value ?? '').replace(/\r?\n/g, ' ');
+  // Prevent Excel/Sheets formula injection on text cells
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
+  if (str.includes(',') || str.includes('"')) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}

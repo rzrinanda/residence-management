@@ -1,0 +1,304 @@
+---
+import AppShell from '../../layouts/AppShell.astro';
+import { isSuperAdminRole } from '../../lib/auth';
+import {
+  AUDIT_OP_LABELS,
+  AUDIT_TABLE_LABELS,
+  formatAuditTimestampMs,
+} from '../../lib/menu-config';
+import { createSupabaseServerClient } from '../../lib/supabase';
+
+const { session } = Astro.locals;
+if (!session.profile) {
+  return Astro.redirect('/admin/login');
+}
+if (!isSuperAdminRole(session.profile.role)) {
+  return Astro.redirect('/admin/rumah');
+}
+
+const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
+
+const PAGE_SIZE = 25;
+const page = Math.max(1, Number.parseInt(Astro.url.searchParams.get('page') ?? '1', 10) || 1);
+const tableFilter = (Astro.url.searchParams.get('table') ?? 'all').trim();
+const opFilter = (Astro.url.searchParams.get('op') ?? 'all').trim();
+const actorSearch = (Astro.url.searchParams.get('q') ?? '').trim().slice(0, 80);
+const sortDir = Astro.url.searchParams.get('sort') === 'oldest' ? 'oldest' : 'newest';
+
+interface AuditLogRow {
+  id: string;
+  occurred_at: string;
+  table_name: string;
+  operation: 'INSERT' | 'UPDATE' | 'DELETE';
+  record_id: string;
+  actor_name: string;
+  actor_role: string;
+  old_data: Record<string, unknown> | null;
+  new_data: Record<string, unknown> | null;
+}
+
+let logs: AuditLogRow[] = [];
+let totalCount = 0;
+
+if (supabase) {
+  let query = supabase
+    .from('audit_logs')
+    .select(
+      'id, occurred_at, table_name, operation, record_id, actor_name, actor_role, old_data, new_data',
+      { count: 'exact' },
+    );
+
+  if (tableFilter !== 'all') {
+    query = query.eq('table_name', tableFilter);
+  }
+  if (opFilter === 'INSERT' || opFilter === 'UPDATE' || opFilter === 'DELETE') {
+    query = query.eq('operation', opFilter);
+  }
+  if (actorSearch) {
+    query = query.ilike('actor_name', `%${actorSearch}%`);
+  }
+
+  const from = (page - 1) * PAGE_SIZE;
+  const to = from + PAGE_SIZE - 1;
+
+  const { data, count } = await query
+    .order('occurred_at', { ascending: sortDir === 'oldest' })
+    .range(from, to);
+
+  if (data) logs = data as AuditLogRow[];
+  totalCount = count ?? 0;
+}
+
+const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+
+function buildPageUrl(targetPage: number): string {
+  const qs = new URLSearchParams();
+  qs.set('page', String(targetPage));
+  if (tableFilter !== 'all') qs.set('table', tableFilter);
+  if (opFilter !== 'all') qs.set('op', opFilter);
+  if (actorSearch) qs.set('q', actorSearch);
+  if (sortDir !== 'newest') qs.set('sort', sortDir);
+  return `/admin/audit-log?${qs.toString()}`;
+}
+
+function summarizeChangedFields(row: AuditLogRow): string {
+  if (row.operation === 'INSERT') {
+    const keys = Object.keys(row.new_data ?? {}).filter((k) => !['id', 'created_at', 'updated_at'].includes(k));
+    return keys.slice(0, 4).join(', ') || 'Data baru ditambahkan';
+  }
+  if (row.operation === 'DELETE') {
+    return `Data dihapus (ID ${row.record_id.slice(0, 8) || '-'})`;
+  }
+  const oldObj = row.old_data ?? {};
+  const newObj = row.new_data ?? {};
+  const changed: string[] = [];
+  for (const key of Object.keys(newObj)) {
+    if (key === 'updated_at') continue;
+    if (JSON.stringify(oldObj[key]) !== JSON.stringify(newObj[key])) {
+      changed.push(key);
+    }
+  }
+  return changed.length > 0 ? `Kolom diubah: ${changed.slice(0, 5).join(', ')}` : 'Perubahan data';
+}
+---
+
+<AppShell
+  title="Audit Log Sistem"
+  currentPath="/admin/audit-log"
+  profile={session.profile}
+  house={session.house}
+>
+  <div class="space-y-6">
+    <header>
+      <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
+        Khusus Superadmin GVUB LCS
+      </p>
+      <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
+        Audit Log Transaksi Data
+      </h1>
+      <p class="text-sm text-brand-muted mt-1">
+        Mencatat otomatis seluruh transaksi tambah, ubah, dan hapus data oleh siapa dan kapan dengan presisi waktu hingga milidetik.
+      </p>
+    </header>
+
+    <!-- Filter & Sort Controls -->
+    <section class="bg-white border border-brand-stone/70 rounded-card p-4" aria-label="Filter audit log">
+      <form action="/admin/audit-log" method="GET" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+        <div>
+          <label for="al-table" class="block text-xs font-bold text-brand-pine mb-1">Tabel Data</label>
+          <select id="al-table" name="table" class="w-full text-sm">
+            <option value="all" selected={tableFilter === 'all'}>Semua Tabel</option>
+            {Object.entries(AUDIT_TABLE_LABELS).map(([k, label]) => (
+              <option value={k} selected={tableFilter === k}>{label}</option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label for="al-op" class="block text-xs font-bold text-brand-pine mb-1">Aksi</label>
+          <select id="al-op" name="op" class="w-full text-sm">
+            <option value="all" selected={opFilter === 'all'}>Semua Aksi</option>
+            <option value="INSERT" selected={opFilter === 'INSERT'}>Tambah (INSERT)</option>
+            <option value="UPDATE" selected={opFilter === 'UPDATE'}>Ubah (UPDATE)</option>
+            <option value="DELETE" selected={opFilter === 'DELETE'}>Hapus (DELETE)</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="al-actor" class="block text-xs font-bold text-brand-pine mb-1">Nama Pengguna</label>
+          <input
+            id="al-actor"
+            name="q"
+            type="search"
+            value={actorSearch}
+            placeholder="Cari aktor..."
+            class="w-full text-sm"
+          />
+        </div>
+
+        <div>
+          <label for="al-sort" class="block text-xs font-bold text-brand-pine mb-1">Urutan</label>
+          <select id="al-sort" name="sort" class="w-full text-sm">
+            <option value="newest" selected={sortDir === 'newest'}>Terbaru</option>
+            <option value="oldest" selected={sortDir === 'oldest'}>Terlama</option>
+          </select>
+        </div>
+
+        <div class="flex gap-2">
+          <button
+            type="submit"
+            class="flex-1 min-h-[48px] px-4 py-2 rounded-control bg-brand-forest text-white text-sm font-bold hover:bg-brand-ink"
+          >
+            Terapkan
+          </button>
+          <a
+            href="/admin/audit-log"
+            class="inline-flex items-center justify-center min-h-[48px] px-3 py-2 rounded-control border border-brand-stone bg-white text-xs font-bold text-brand-muted hover:border-brand-forest"
+          >
+            Reset
+          </a>
+        </div>
+      </form>
+    </section>
+
+    <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-brand-muted">
+      <span>
+        Total tercatat: <strong class="text-brand-pine">{totalCount}</strong> transaksi &middot; Halaman {page} dari {totalPages}
+      </span>
+    </div>
+
+    {logs.length === 0 ? (
+      <div class="bg-white border border-brand-stone/70 rounded-card p-6 text-sm text-brand-muted">
+        Belum ada catatan audit log yang sesuai dengan filter ini.
+      </div>
+    ) : (
+      <div tabindex="0" role="region" aria-labelledby="audit-caption" class="table-wrapper">
+        <table class="gvub-table">
+          <caption id="audit-caption" class="visually-hidden">
+            Daftar audit log transaksi perubahan data dengan timestamp milidetik
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Waktu (WIB + ms)</th>
+              <th scope="col">Aksi &amp; Tabel</th>
+              <th scope="col">Pelaku</th>
+              <th scope="col">Ringkasan &amp; Detail Data</th>
+            </tr>
+          </thead>
+          <tbody>
+            {logs.map((row) => (
+              <tr>
+                <th scope="row" class="text-xs font-mono font-bold text-brand-pine sm:whitespace-nowrap">
+                  {formatAuditTimestampMs(row.occurred_at)}
+                </th>
+                <td data-label="Aksi & Tabel">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span
+                      class:list={[
+                        'inline-flex items-center px-2 py-0.5 rounded-control text-[11px] font-bold',
+                        row.operation === 'INSERT'
+                          ? 'bg-brand-forest text-white'
+                          : row.operation === 'UPDATE'
+                            ? 'bg-amber-100 text-amber-950 border border-amber-400'
+                            : 'bg-red-50 text-brand-alert border border-brand-alert',
+                      ]}
+                    >
+                      {AUDIT_OP_LABELS[row.operation] ?? row.operation}
+                    </span>
+                    <span class="text-xs font-bold text-brand-pine">
+                      {AUDIT_TABLE_LABELS[row.table_name] ?? row.table_name}
+                    </span>
+                  </div>
+                </td>
+                <td data-label="Pelaku">
+                  <div class="text-xs">
+                    <p class="font-bold text-brand-pine">{row.actor_name}</p>
+                    <p class="text-[11px] text-brand-muted uppercase">{row.actor_role}</p>
+                  </div>
+                </td>
+                <td data-label="Detail" class="cell-actions">
+                  <div class="space-y-1 text-xs">
+                    <p class="text-brand-pine">{summarizeChangedFields(row)}</p>
+                    <details>
+                      <summary class="inline-flex items-center min-h-[44px] text-xs font-bold text-brand-ink hover:underline">
+                        Lihat Snapshot JSON
+                      </summary>
+                      <div class="mt-1.5 space-y-2 max-w-full overflow-x-auto">
+                        {row.old_data && (
+                          <div>
+                            <p class="text-[11px] font-bold text-brand-terracotta">Sebelum:</p>
+                            <pre class="p-2 rounded-control bg-brand-cream border border-brand-stone/50 text-[11px] overflow-x-auto">{JSON.stringify(row.old_data, null, 2)}</pre>
+                          </div>
+                        )}
+                        {row.new_data && (
+                          <div>
+                            <p class="text-[11px] font-bold text-brand-forest">Sesudah:</p>
+                            <pre class="p-2 rounded-control bg-brand-cream border border-brand-stone/50 text-[11px] overflow-x-auto">{JSON.stringify(row.new_data, null, 2)}</pre>
+                          </div>
+                        )}
+                      </div>
+                    </details>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+
+    {totalPages > 1 && (
+      <nav aria-label="Navigasi halaman audit log" class="flex items-center justify-between gap-3">
+        {page > 1 ? (
+          <a
+            href={buildPageUrl(page - 1)}
+            class="inline-flex items-center min-h-[44px] px-4 py-2 rounded-control border border-brand-forest bg-white text-brand-ink text-xs font-bold hover:bg-brand-cream"
+          >
+            Sebelumnya
+          </a>
+        ) : (
+          <span class="min-h-[44px] inline-flex items-center px-4 text-xs text-brand-muted">
+            Sebelumnya
+          </span>
+        )}
+
+        <span class="text-xs font-bold text-brand-pine">
+          Halaman {page} / {totalPages}
+        </span>
+
+        {page < totalPages ? (
+          <a
+            href={buildPageUrl(page + 1)}
+            class="inline-flex items-center min-h-[44px] px-4 py-2 rounded-control border border-brand-forest bg-white text-brand-ink text-xs font-bold hover:bg-brand-cream"
+          >
+            Berikutnya
+          </a>
+        ) : (
+          <span class="min-h-[44px] inline-flex items-center px-4 text-xs text-brand-muted">
+            Berikutnya
+          </span>
+        )}
+      </nav>
+    )}
+  </div>
+</AppShell>

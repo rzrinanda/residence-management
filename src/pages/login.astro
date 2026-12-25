@@ -1,9 +1,10 @@
 ---
+import { isAdminRole } from '../lib/auth';
 import BaseLayout from '../layouts/BaseLayout.astro';
 
 const { session } = Astro.locals;
 if (session.profile) {
-  return Astro.redirect(session.profile.role === 'admin' ? '/admin/rumah' : '/');
+  return Astro.redirect(isAdminRole(session.profile.role) ? '/admin/rumah' : '/');
 }
 
 const errorMsg = Astro.url.searchParams.get('error') ?? '';

@@ -1,3 +1,4 @@
+import { isAdminRole } from '../../../lib/auth';
 import type { APIRoute } from 'astro';
 import { DEFAULT_WA_REMINDER_TEMPLATE } from '../../../lib/billing';
 import { isSameOriginPost } from '../../../lib/domain';
@@ -7,7 +8,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
   if (!isSameOriginPost(request, url)) {
     return new Response('Permintaan tidak diizinkan.', { status: 403 });
   }
-  if (!locals.session.profile || locals.session.profile.role !== 'admin') {
+  if (!locals.session.profile || !isAdminRole(locals.session.profile.role)) {
     return new Response(null, { status: 303, headers: { Location: '/admin/login' } });
   }
 

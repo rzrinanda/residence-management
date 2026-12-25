@@ -1,3 +1,4 @@
+import { isAdminRole } from '../../../lib/auth';
 import type { APIRoute } from 'astro';
 import { isSameOriginPost } from '../../../lib/domain';
 import { createSupabaseServerClient } from '../../../lib/supabase';
@@ -7,7 +8,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
     return new Response('Permintaan tidak diizinkan.', { status: 403 });
   }
 
-  const wasAdmin = locals.session.profile?.role === 'admin';
+  const wasAdmin = isAdminRole(locals.session.profile?.role);
   const supabase = createSupabaseServerClient(request, cookies);
   if (supabase) {
     await supabase.auth.signOut();

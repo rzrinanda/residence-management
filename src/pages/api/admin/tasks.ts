@@ -1,5 +1,6 @@
+import { isAdminRole } from '../../../lib/auth';
 import type { APIRoute } from 'astro';
-import { isSameOriginPost } from '../../../lib/domain';
+import { isSameOriginPost, isValidIsoDate } from '../../../lib/domain';
 import { uploadPublicMediaImage, uploadPublicMediaVideo } from '../../../lib/media';
 import { createSupabaseServerClient } from '../../../lib/supabase';
 
@@ -19,7 +20,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
   }
 
   const { profile } = locals.session;
-  if (!profile || profile.role !== 'admin') {
+  if (!profile || !isAdminRole(profile.role)) {
     return new Response(null, { status: 303, headers: { Location: '/admin/login' } });
   }
 
@@ -36,7 +37,11 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
     const description = String(form.get('description') ?? '').trim().slice(0, 4000);
     const categoryRaw = String(form.get('category') ?? 'kesepakatan').trim();
     const category = VALID_CATEGORIES.has(categoryRaw) ? categoryRaw : 'kesepakatan';
-    const dueDate = String(form.get('due_date') ?? '').trim() || null;
+    const dueDateRaw = String(form.get('due_date') ?? '').trim();
+    if (dueDateRaw && !isValidIsoDate(dueDateRaw)) {
+      return redirectAdminTasks({ error: 'Format batas waktu tidak valid (YYYY-MM-DD).' });
+    }
+    const dueDate = dueDateRaw || null;
 
     if (title.length < 3 || description.length < 5) {
       return redirectAdminTasks({

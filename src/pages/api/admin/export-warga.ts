@@ -1,17 +1,11 @@
+import { isAdminRole } from '../../../lib/auth';
 import type { APIRoute } from 'astro';
+import { sanitizeCsvCell } from '../../../lib/domain';
 import { evaluateProfileCompleteness } from '../../../lib/profile-completeness';
 import { createSupabaseServerClient } from '../../../lib/supabase';
 
-function csvCell(value: unknown): string {
-  const str = String(value ?? '').replace(/\r?\n/g, ' ');
-  if (str.includes(',') || str.includes('"')) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
-
 export const GET: APIRoute = async ({ request, cookies, locals }) => {
-  if (!locals.session.profile || locals.session.profile.role !== 'admin') {
+  if (!locals.session.profile || !isAdminRole(locals.session.profile.role)) {
     return new Response('Akses khusus Admin.', { status: 403 });
   }
 
@@ -85,7 +79,7 @@ export const GET: APIRoute = async ({ request, cookies, locals }) => {
         ktp ? ktp.verification_status : 'belum_unggah',
         kk ? kk.verification_status : 'belum_unggah',
       ]
-        .map(csvCell)
+        .map(sanitizeCsvCell)
         .join(','),
     );
   }

@@ -1,0 +1,178 @@
+---
+import AppShell from '../../layouts/AppShell.astro';
+import { isSuperAdminRole } from '../../lib/auth';
+import { TOGGLEABLE_MENUS, sanitizeDisabledMenus } from '../../lib/menu-config';
+import { createSupabaseServerClient } from '../../lib/supabase';
+
+const { session } = Astro.locals;
+if (!session.profile) {
+  return Astro.redirect('/admin/login');
+}
+if (!isSuperAdminRole(session.profile.role)) {
+  return Astro.redirect('/admin/rumah');
+}
+
+const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
+const notice = Astro.url.searchParams.get('notice') ?? '';
+const errorMsg = Astro.url.searchParams.get('error') ?? '';
+
+let disabledMenus: string[] = [];
+if (supabase) {
+  const { data } = await supabase
+    .from('app_settings')
+    .select('disabled_menus')
+    .eq('id', 1)
+    .maybeSingle();
+  disabledMenus = sanitizeDisabledMenus(
+    (data as { disabled_menus?: unknown } | null)?.disabled_menus,
+  );
+}
+
+const disabledSet = new Set(disabledMenus);
+const userMenus = TOGGLEABLE_MENUS.filter((m) => m.group === 'user');
+const adminMenus = TOGGLEABLE_MENUS.filter((m) => m.group === 'admin');
+---
+
+<AppShell
+  title="Kelola Aktivasi Menu"
+  currentPath="/admin/menu-config"
+  profile={session.profile}
+  house={session.house}
+>
+  <div class="space-y-6">
+    <header>
+      <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
+        Khusus Superadmin GVUB LCS
+      </p>
+      <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
+        Kelola Enable / Disable Menu
+      </h1>
+      <p class="text-sm text-brand-muted mt-1">
+        Aktifkan atau nonaktifkan menu di sisi Warga maupun Admin. Menu yang dinonaktifkan otomatis disembunyikan dari navigasi dan tidak dapat diakses langsung lewat URL.
+      </p>
+    </header>
+
+    {notice && (
+      <div role="status" class="p-4 rounded-card bg-white border border-brand-forest text-sm text-brand-pine font-medium">
+        {notice}
+      </div>
+    )}
+
+    {errorMsg && (
+      <div role="alert" class="p-4 rounded-card bg-red-50 border border-brand-alert text-sm text-brand-alert font-medium">
+        {errorMsg}
+      </div>
+    )}
+
+    <form action="/api/admin/menu-config" method="POST" class="space-y-6">
+      <!-- Menu Warga -->
+      <section class="bg-white border border-brand-stone/70 rounded-card p-5 space-y-4" aria-labelledby="cfg-user-heading">
+        <div>
+          <h2 id="cfg-user-heading" class="text-lg font-bold text-brand-pine">
+            Menu Portal Warga
+          </h2>
+          <p class="text-xs text-brand-muted mt-0.5">
+            Halaman Beranda selalu aktif sebagai halaman utama warga.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {userMenus.map((menu) => {
+            const isEnabled = !disabledSet.has(menu.key);
+            return (
+              <label class="flex items-start gap-3 p-3.5 rounded-control border border-brand-stone/60 bg-brand-cream/50 hover:border-brand-forest min-h-[44px]">
+                <input
+                  type="checkbox"
+                  name="enabled_menus"
+                  value={menu.key}
+                  checked={isEnabled}
+                  class="mt-1 w-5 h-5 shrink-0"
+                />
+                <span class="min-w-0 flex-1">
+                  <span class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-sm font-bold text-brand-pine">{menu.label}</span>
+                    <span
+                      class:list={[
+                        'px-2 py-0.5 rounded-control text-[11px] font-bold',
+                        isEnabled
+                          ? 'bg-brand-forest text-white'
+                          : 'bg-red-50 text-brand-alert border border-brand-alert',
+                      ]}
+                    >
+                      {isEnabled ? 'Aktif' : 'Nonaktif'}
+                    </span>
+                  </span>
+                  <span class="block text-xs text-brand-muted mt-1">{menu.description}</span>
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      </section>
+
+      <!-- Menu Admin -->
+      <section class="bg-white border border-brand-stone/70 rounded-card p-5 space-y-4" aria-labelledby="cfg-admin-heading">
+        <div>
+          <h2 id="cfg-admin-heading" class="text-lg font-bold text-brand-pine">
+            Menu Panel Admin
+          </h2>
+          <p class="text-xs text-brand-muted mt-0.5">
+            Menu Audit Log dan Kelola Menu selalu aktif khusus bagi Superadmin.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {adminMenus.map((menu) => {
+            const isEnabled = !disabledSet.has(menu.key);
+            return (
+              <label class="flex items-start gap-3 p-3.5 rounded-control border border-brand-stone/60 bg-brand-cream/50 hover:border-brand-forest min-h-[44px]">
+                <input
+                  type="checkbox"
+                  name="enabled_menus"
+                  value={menu.key}
+                  checked={isEnabled}
+                  class="mt-1 w-5 h-5 shrink-0"
+                />
+                <span class="min-w-0 flex-1">
+                  <span class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-sm font-bold text-brand-pine">{menu.label}</span>
+                    <span
+                      class:list={[
+                        'px-2 py-0.5 rounded-control text-[11px] font-bold',
+                        isEnabled
+                          ? 'bg-brand-forest text-white'
+                          : 'bg-red-50 text-brand-alert border border-brand-alert',
+                      ]}
+                    >
+                      {isEnabled ? 'Aktif' : 'Nonaktif'}
+                    </span>
+                  </span>
+                  <span class="block text-xs text-brand-muted mt-1">{menu.description}</span>
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      </section>
+
+      <div class="flex flex-wrap items-center gap-3">
+        <button
+          type="submit"
+          data-loading-text="Menyimpan pengaturan..."
+          class="min-h-[48px] px-6 py-2.5 rounded-control bg-brand-forest text-white font-bold text-sm hover:bg-brand-ink"
+        >
+          Simpan Pengaturan Menu
+        </button>
+
+        <button
+          type="submit"
+          name="enable_all"
+          value="1"
+          class="min-h-[48px] px-4 py-2.5 rounded-control border border-brand-stone bg-white text-brand-pine font-bold text-sm hover:border-brand-forest"
+        >
+          Aktifkan Semua Menu
+        </button>
+      </div>
+    </form>
+  </div>
+</AppShell>

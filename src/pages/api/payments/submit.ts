@@ -92,14 +92,27 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
   });
 
   if (payErr) {
+    // Clean up orphaned proof upload when DB insert fails (e.g. duplicate submission race)
+    await supabase.storage.from('payment-proofs').remove([storagePath]);
+    if (payErr.code === '23505') {
+      return redirectPembayaran({
+        error: 'Bukti transfer untuk tagihan ini sudah dikirim sebelumnya dan sedang menunggu konfirmasi Admin.',
+      });
+    }
     return redirectPembayaran({ error: `Gagal menyimpan pembayaran: ${payErr.message}` });
   }
 
-  await supabase
+  const { error: billErr } = await supabase
     .from('billing_items')
     .update({ status: 'pending_verification' })
     .eq('id', bill.id)
     .eq('house_id', house.id);
+
+  if (billErr) {
+    return redirectPembayaran({
+      error: `Bukti transfer tersimpan, tetapi status tagihan gagal diperbarui: ${billErr.message}`,
+    });
+  }
 
   return redirectPembayaran({
     notice: 'Bukti pembayaran berhasil dikirim. Menunggu konfirmasi dari Admin pengurus.',

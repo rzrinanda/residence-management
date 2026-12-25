@@ -1,3 +1,4 @@
+import { isAdminRole, isSuperAdminRole } from '../../../lib/auth';
 import type { APIRoute } from 'astro';
 import {
   adminUsernameToInternalEmail,
@@ -20,7 +21,7 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
   }
 
   const { profile } = locals.session;
-  if (!profile || profile.role !== 'admin') {
+  if (!profile || !isAdminRole(profile.role)) {
     return new Response(null, { status: 303, headers: { Location: '/admin/login' } });
   }
 
@@ -52,18 +53,21 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
       .from('profiles')
       .select('id, role, username, full_name')
       .eq('id', targetId)
-      .eq('role', 'admin')
+      .in('role', ['admin', 'superadmin'])
       .maybeSingle();
 
     if (!targetAdmin) {
       return redirectPengurus({ error: 'Akun admin tidak ditemukan.' });
+    }
+    if (targetAdmin.role === 'superadmin' && !isSuperAdminRole(profile.role)) {
+      return redirectPengurus({ error: 'Hanya Superadmin yang dapat mengubah status akun Superadmin.' });
     }
 
     const { error: updErr } = await admin
       .from('profiles')
       .update({ is_active: nextActive })
       .eq('id', targetAdmin.id)
-      .eq('role', 'admin');
+      .in('role', ['admin', 'superadmin']);
 
     if (updErr) {
       return redirectPengurus({ error: `Gagal memperbarui status admin: ${updErr.message}` });
@@ -109,13 +113,27 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
 
     const { data: targetAdmin } = await admin
       .from('profiles')
-      .select('id, username, full_name')
+      .select('id, role, username, full_name')
       .eq('id', targetId)
-      .eq('role', 'admin')
+      .in('role', ['admin', 'superadmin'])
       .maybeSingle();
 
     if (!targetAdmin) {
       return redirectPengurus({ error: 'Akun admin yang akan diubah tidak ditemukan.' });
+    }
+    if (targetAdmin.role === 'superadmin' && !isSuperAdminRole(profile.role)) {
+      return redirectPengurus({ error: 'Hanya Superadmin yang dapat mengubah akun Superadmin.' });
+    }
+
+    const requestedRoleRaw = String(form.get('admin_role') ?? targetAdmin.role).trim();
+    let nextRole: 'admin' | 'superadmin' =
+      isSuperAdminRole(profile.role) && requestedRoleRaw === 'superadmin'
+        ? 'superadmin'
+        : targetAdmin.role === 'superadmin' && !isSuperAdminRole(profile.role)
+          ? 'superadmin'
+          : 'admin';
+    if (targetAdmin.id === profile.id && targetAdmin.role === 'superadmin') {
+      nextRole = 'superadmin';
     }
 
     const usernameChanged = (targetAdmin.username ?? '').toLowerCase() !== username;
@@ -134,7 +152,7 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
       }
     }
 
-    if (usernameChanged || wantsPasswordUpdate) {
+    if (usernameChanged || wantsPasswordUpdate || nextRole !== targetAdmin.role) {
       const authUpdates: {
         email?: string;
         email_confirm?: boolean;
@@ -145,7 +163,9 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
       if (usernameChanged) {
         authUpdates.email = adminUsernameToInternalEmail(username, internalEmailDomain);
         authUpdates.email_confirm = true;
-        authUpdates.app_metadata = { role: 'admin', username };
+      }
+      if (usernameChanged || nextRole !== targetAdmin.role) {
+        authUpdates.app_metadata = { role: nextRole, username };
       }
       if (wantsPasswordUpdate) {
         authUpdates.password = password;
@@ -165,11 +185,12 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
     const { error: profUpdErr } = await admin
       .from('profiles')
       .update({
+        role: nextRole,
         username,
         full_name: fullName,
       })
       .eq('id', targetAdmin.id)
-      .eq('role', 'admin');
+      .in('role', ['admin', 'superadmin']);
 
     if (profUpdErr) {
       return redirectPengurus({
@@ -224,12 +245,18 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
     });
   }
 
+  const requestedCreateRole = String(form.get('admin_role') ?? 'admin').trim();
+  const createRole: 'admin' | 'superadmin' =
+    isSuperAdminRole(profile.role) && requestedCreateRole === 'superadmin'
+      ? 'superadmin'
+      : 'admin';
+
   const internalEmail = adminUsernameToInternalEmail(username, internalEmailDomain);
   const { data: createdAuth, error: createErr } = await admin.auth.admin.createUser({
     email: internalEmail,
     password,
     email_confirm: true,
-    app_metadata: { role: 'admin', username },
+    app_metadata: { role: createRole, username },
   });
 
   if (createErr || !createdAuth.user) {
@@ -240,7 +267,7 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
 
   const { error: profErr } = await admin.from('profiles').upsert({
     id: createdAuth.user.id,
-    role: 'admin',
+    role: createRole,
     username,
     nik: null,
     full_name: fullName,

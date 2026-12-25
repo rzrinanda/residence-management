@@ -1,4 +1,5 @@
 ---
+import { isAdminRole } from '../lib/auth';
 import AppShell from '../layouts/AppShell.astro';
 import { createSupabaseServerClient } from '../lib/supabase';
 
@@ -8,7 +9,7 @@ if (!session.profile) {
 }
 
 const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
-const isAdmin = session.profile.role === 'admin';
+const isAdmin = isAdminRole(session.profile.role);
 
 interface CommitteeProfile {
   period_label: string;

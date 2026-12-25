@@ -1,17 +1,11 @@
+import { isAdminRole } from '../../../lib/auth';
 import type { APIRoute } from 'astro';
 import { formatTransferDateTime } from '../../../lib/billing';
+import { getNextMonthStartIso, sanitizeCsvCell } from '../../../lib/domain';
 import { createSupabaseServerClient } from '../../../lib/supabase';
 
-function csvCell(value: unknown): string {
-  const str = String(value ?? '').replace(/\r?\n/g, ' ');
-  if (str.includes(',') || str.includes('"')) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
-
 export const GET: APIRoute = async ({ request, cookies, locals, url }) => {
-  if (!locals.session.profile || locals.session.profile.role !== 'admin') {
+  if (!locals.session.profile || !isAdminRole(locals.session.profile.role)) {
     return new Response('Akses khusus Admin.', { status: 403 });
   }
 
@@ -21,25 +15,36 @@ export const GET: APIRoute = async ({ request, cookies, locals, url }) => {
   }
 
   const now = new Date();
-  const year = Number.parseInt(url.searchParams.get('year') ?? String(now.getFullYear()), 10) || now.getFullYear();
-  const month = Number.parseInt(url.searchParams.get('month') ?? String(now.getMonth() + 1), 10) || now.getMonth() + 1;
+  const parsedYear = Number.parseInt(url.searchParams.get('year') ?? String(now.getFullYear()), 10);
+  const parsedMonth = Number.parseInt(url.searchParams.get('month') ?? String(now.getMonth() + 1), 10);
+  const year = Number.isInteger(parsedYear) && parsedYear >= 2020 && parsedYear <= 2100 ? parsedYear : now.getFullYear();
+  const month = Number.isInteger(parsedMonth) && parsedMonth >= 1 && parsedMonth <= 12 ? parsedMonth : now.getMonth() + 1;
   const monthPrefix = `${year}-${String(month).padStart(2, '0')}`;
+  const nextMonthStart = getNextMonthStartIso(year, month);
 
   const [paymentsRes, expensesRes] = await Promise.all([
     supabase
       .from('payments')
       .select(
-        'receipt_number, transfer_date, amount_paid, sender_name, houses:house_id(display_label), billing_items:billing_item_id(billing_year, billing_month, air_amount, sampah_amount, keamanan_amount)',
+        'receipt_number, transfer_date, amount_paid, sender_name, houses:house_id(display_label), billing_items:billing_item_id!inner(billing_year, billing_month, air_amount, sampah_amount, keamanan_amount)',
       )
       .eq('status', 'confirmed')
-      .order('verified_at', { ascending: true }),
+      .eq('billing_items.billing_year', year)
+      .eq('billing_items.billing_month', month)
+      .order('verified_at', { ascending: true })
+      .limit(2000),
     supabase
       .from('expenses')
       .select('expense_date, category, description, amount')
       .gte('expense_date', `${monthPrefix}-01`)
-      .lte('expense_date', `${monthPrefix}-31`)
-      .order('expense_date', { ascending: true }),
+      .lt('expense_date', nextMonthStart)
+      .order('expense_date', { ascending: true })
+      .limit(2000),
   ]);
+
+  if (paymentsRes.error || expensesRes.error) {
+    return new Response('Gagal mengambil data laporan keuangan.', { status: 500 });
+  }
 
   const lines = ['Jenis,Tanggal,Referensi,Unit atau Kategori,Keterangan,Nominal'];
 
@@ -51,7 +56,6 @@ export const GET: APIRoute = async ({ request, cookies, locals, url }) => {
     houses: { display_label: string } | null;
     billing_items: { billing_year: number; billing_month: number; air_amount: number; sampah_amount: number; keamanan_amount: number } | null;
   }>) {
-    if (p.billing_items?.billing_year !== year || p.billing_items?.billing_month !== month) continue;
     lines.push(
       [
         'PEMASUKAN',
@@ -61,7 +65,7 @@ export const GET: APIRoute = async ({ request, cookies, locals, url }) => {
         `Iuran (${p.sender_name || '-'})`,
         p.amount_paid,
       ]
-        .map(csvCell)
+        .map(sanitizeCsvCell)
         .join(','),
     );
   }
@@ -74,7 +78,7 @@ export const GET: APIRoute = async ({ request, cookies, locals, url }) => {
   }>) {
     lines.push(
       ['PENGELUARAN', e.expense_date, '', e.category, e.description, -e.amount]
-        .map(csvCell)
+        .map(sanitizeCsvCell)
         .join(','),
     );
   }

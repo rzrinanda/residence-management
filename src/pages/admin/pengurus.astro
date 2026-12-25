@@ -1,4 +1,5 @@
 ---
+import { isAdminRole, isSuperAdminRole } from '../../lib/auth';
 import AppShell from '../../layouts/AppShell.astro';
 import { createSupabaseServerClient } from '../../lib/supabase';
 
@@ -6,7 +7,7 @@ const { session } = Astro.locals;
 if (!session.profile) {
   return Astro.redirect('/admin/login');
 }
-if (session.profile.role !== 'admin') {
+if (!isAdminRole(session.profile.role)) {
   return Astro.redirect('/');
 }
 
@@ -42,11 +43,14 @@ interface RegisteredProfileOption {
 
 interface AdminAccountRow {
   id: string;
+  role: 'admin' | 'superadmin';
   username: string | null;
   full_name: string;
   is_active: boolean;
   created_at: string;
 }
+
+const viewerIsSuperAdmin = isSuperAdminRole(session.profile.role);
 
 let committeeProfile: CommitteeProfile = {
   period_label: 'Periode 2026 - 2029',
@@ -81,8 +85,8 @@ if (supabase) {
       .limit(300),
     supabase
       .from('profiles')
-      .select('id, username, full_name, is_active, created_at')
-      .eq('role', 'admin')
+      .select('id, role, username, full_name, is_active, created_at')
+      .in('role', ['admin', 'superadmin'])
       .order('created_at', { ascending: true })
       .limit(50),
     supabase
@@ -294,7 +298,7 @@ if (supabase) {
               <option value="">-- Pilih nama user --</option>
               {userOptions.map((u) => (
                 <option value={u.id}>
-                  {u.full_name || u.username || u.nik} ({u.role === 'admin' ? 'Admin' : 'Warga'})
+                  {u.full_name || u.username || u.nik} ({isAdminRole(u.role) ? 'Admin' : 'Warga'})
                 </option>
               ))}
             </select>
@@ -446,6 +450,18 @@ if (supabase) {
             </div>
           </div>
 
+          {viewerIsSuperAdmin && (
+            <div>
+              <label for="new-admin-role" class="block text-xs font-bold text-brand-pine mb-1">
+                Role Admin
+              </label>
+              <select id="new-admin-role" name="admin_role" class="w-full">
+                <option value="admin">Admin</option>
+                <option value="superadmin">Superadmin (Akses Audit Log &amp; Kelola Menu)</option>
+              </select>
+            </div>
+          )}
+
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <div class="flex items-center justify-between gap-2 mb-1">
@@ -531,6 +547,8 @@ if (supabase) {
           {
             adminAccounts.map((acc) => {
               const isSelf = acc.id === session.profile?.id;
+              const isTargetSuper = acc.role === 'superadmin';
+              const canEditTarget = viewerIsSuperAdmin || !isTargetSuper;
               return (
                 <div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-control bg-brand-cream/70 border border-brand-stone/50">
                   <div class="min-w-0">
@@ -538,6 +556,16 @@ if (supabase) {
                       <p class="text-sm font-extrabold text-brand-pine">
                         @{acc.username || '-'}
                       </p>
+                      <span
+                        class:list={[
+                          'px-2 py-0.5 rounded-control text-[11px] font-bold',
+                          isTargetSuper
+                            ? 'bg-brand-terracotta text-white'
+                            : 'bg-brand-cream text-brand-ink border border-brand-stone',
+                        ]}
+                      >
+                        {isTargetSuper ? 'Superadmin' : 'Admin'}
+                      </span>
                       <span
                         class:list={[
                           'px-2 py-0.5 rounded-control text-[11px] font-bold',
@@ -558,18 +586,21 @@ if (supabase) {
                   </div>
 
                   <div class="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      data-edit-admin
-                      data-admin-id={acc.id}
-                      data-admin-username={acc.username || ''}
-                      data-admin-name={acc.full_name || ''}
-                      class="min-h-[44px] px-3 py-1.5 rounded-control border border-brand-forest bg-white text-brand-ink text-xs font-bold hover:bg-brand-cream"
-                    >
-                      Ubah
-                    </button>
+                    {canEditTarget && (
+                      <button
+                        type="button"
+                        data-edit-admin
+                        data-admin-id={acc.id}
+                        data-admin-username={acc.username || ''}
+                        data-admin-name={acc.full_name || ''}
+                        data-admin-role={acc.role}
+                        class="min-h-[44px] px-3 py-1.5 rounded-control border border-brand-forest bg-white text-brand-ink text-xs font-bold hover:bg-brand-cream"
+                      >
+                        Ubah
+                      </button>
+                    )}
 
-                    {!isSelf && (
+                    {!isSelf && canEditTarget && (
                       <form action="/api/admin/admins" method="POST">
                         <input type="hidden" name="action" value="toggle_active" />
                         <input type="hidden" name="admin_id" value={acc.id} />
@@ -604,6 +635,7 @@ if (supabase) {
       var idInput = document.getElementById('admin-form-id');
       var usernameInput = document.getElementById('new-admin-username');
       var nameInput = document.getElementById('new-admin-name');
+      var roleSelect = document.getElementById('new-admin-role');
       var pwInput = document.getElementById('new-admin-password');
       var confirmInput = document.getElementById('new-admin-confirm');
       var pwReq = document.getElementById('admin-pw-req');
@@ -618,6 +650,7 @@ if (supabase) {
         idInput.value = '';
         usernameInput.value = '';
         nameInput.value = '';
+        if (roleSelect) roleSelect.value = 'admin';
         pwInput.value = '';
         confirmInput.value = '';
         pwInput.required = true;
@@ -639,6 +672,7 @@ if (supabase) {
           idInput.value = this.getAttribute('data-admin-id') || '';
           usernameInput.value = this.getAttribute('data-admin-username') || '';
           nameInput.value = this.getAttribute('data-admin-name') || '';
+          if (roleSelect) roleSelect.value = this.getAttribute('data-admin-role') || 'admin';
           pwInput.value = '';
           confirmInput.value = '';
           pwInput.required = false;

@@ -103,6 +103,12 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
   }
 
   if (action === 'promote_to_user') {
+    if (locals.session.houseRole !== 'head') {
+      return redirectProfil({
+        error: 'Hanya Kepala Keluarga yang dapat menambahkan user tambahan untuk unit rumah ini.',
+      });
+    }
+
     const admin = createSupabaseAdminClient();
     if (!admin) {
       return redirectProfil({ error: 'Konfigurasi server belum lengkap.' });
@@ -117,6 +123,11 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
 
     if (!member) {
       return redirectProfil({ error: 'Data penghuni tidak ditemukan.' });
+    }
+    if (!member.is_active) {
+      return redirectProfil({
+        error: `Aktifkan kembali status penghuni ${member.full_name} sebelum menjadikannya user tambahan.`,
+      });
     }
     if (!member.nik || !isValidNik(member.nik)) {
       return redirectProfil({

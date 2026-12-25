@@ -20,9 +20,12 @@ const {
     <meta name="description" content={description} />
     <meta name="theme-color" content="#1F5829" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preload" as="image" href="/images/gvub-lcs-logo.svg" fetchpriority="high" />
+    <link rel="expect" href="#main-content" blocking="render" />
     <title>{title} | Perumahan GVUB LCS</title>
   </head>
   <body class="bg-brand-cream text-brand-pine antialiased">
+    <div id="nav-progress" aria-hidden="true"></div>
     <a href="#main-content" class="skip-link">Lewati ke konten utama</a>
     <slot />
 
@@ -113,18 +116,79 @@ const {
           true,
         );
 
-        // 3. Prevent accidental double form submission
+        // 3. Optional confirmation guard + safe double-submit prevention
+        // Never disable submit buttons synchronously before FormData serialization,
+        // otherwise named submit buttons (e.g. decision=verified / decision=approved) are omitted from POST payload.
         var forms = document.querySelectorAll('form[method="POST"], form[method="post"]');
         for (var k = 0; k < forms.length; k++) {
-          forms[k].addEventListener('submit', function () {
-            var submitBtn = this.querySelector('button[type="submit"]');
-            if (submitBtn && !submitBtn.disabled) {
-              submitBtn.disabled = true;
-              var loadingText = submitBtn.getAttribute('data-loading-text');
-              if (loadingText) submitBtn.textContent = loadingText;
+          forms[k].addEventListener('submit', function (e) {
+            if (e.defaultPrevented) return;
+            var confirmMsg = this.getAttribute('data-confirm');
+            if (confirmMsg && !window.confirm(confirmMsg)) {
+              e.preventDefault();
+              return;
             }
+            if (this.getAttribute('data-submitting') === 'true') {
+              e.preventDefault();
+              return;
+            }
+            this.setAttribute('data-submitting', 'true');
+            var activeBtn =
+              e.submitter && e.submitter.tagName === 'BUTTON'
+                ? e.submitter
+                : this.querySelector('button[type="submit"]');
+            if (activeBtn) {
+              var loadingText = activeBtn.getAttribute('data-loading-text');
+              if (loadingText) {
+                if (!activeBtn.getAttribute('data-original-text')) {
+                  activeBtn.setAttribute('data-original-text', activeBtn.textContent || '');
+                }
+                activeBtn.textContent = loadingText;
+              }
+            }
+            var formEl = this;
+            window.setTimeout(function () {
+              var btns = formEl.querySelectorAll('button[type="submit"]');
+              for (var b = 0; b < btns.length; b++) {
+                btns[b].disabled = true;
+              }
+            }, 0);
           });
         }
+
+        // Restore submit & navigation progress state if user navigates back via bfcache
+        var navProgress = document.getElementById('nav-progress');
+        document.addEventListener('click', function (ev) {
+          if (!navProgress || ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+          var target = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
+          if (!target) return;
+          if (target.getAttribute('target') === '_blank' || target.hasAttribute('download')) return;
+          var href = target.getAttribute('href') || '';
+          if (!href || href.charAt(0) === '#' || href.indexOf('tel:') === 0 || href.indexOf('mailto:') === 0) return;
+          try {
+            var dest = new URL(target.href, window.location.href);
+            if (dest.origin !== window.location.origin) return;
+            if (dest.pathname === window.location.pathname && dest.search === window.location.search) return;
+            navProgress.classList.add('is-loading');
+          } catch (e) {
+            // ignore invalid URLs
+          }
+        });
+
+        window.addEventListener('pageshow', function (ev) {
+          if (navProgress) navProgress.classList.remove('is-loading');
+          if (!ev.persisted) return;
+          var submittingForms = document.querySelectorAll('form[data-submitting="true"]');
+          for (var f = 0; f < submittingForms.length; f++) {
+            submittingForms[f].removeAttribute('data-submitting');
+            var btns = submittingForms[f].querySelectorAll('button[type="submit"]');
+            for (var b = 0; b < btns.length; b++) {
+              btns[b].disabled = false;
+              var orig = btns[b].getAttribute('data-original-text');
+              if (orig) btns[b].textContent = orig;
+            }
+          }
+        });
       })();
     </script>
   </body>
