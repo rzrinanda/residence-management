@@ -138,13 +138,60 @@ export function sanitizeDisabledMenus(raw: unknown): string[] {
   return clean;
 }
 
+const API_PREFIX_TO_MENU_KEY: Array<[string, string]> = [
+  ['/api/payments', 'pembayaran'],
+  ['/api/tasks', 'kesepakatan'],
+  ['/api/logistics', 'logistik'],
+  ['/api/profile', 'profil'],
+  ['/api/household-members', 'profil'],
+  ['/api/house-occupancy', 'profil'],
+  ['/api/documents', 'profil'],
+  ['/api/admin/expenses', 'admin_keuangan'],
+  ['/api/admin/export-keuangan', 'admin_keuangan'],
+  ['/api/admin/billing-reminders', 'admin_tagihan'],
+  ['/api/admin/billing', 'admin_tagihan'],
+  ['/api/admin/payments', 'admin_tagihan'],
+  ['/api/admin/bank-accounts', 'admin_tagihan'],
+  ['/api/admin/houses', 'admin_rumah'],
+  ['/api/admin/registrations', 'admin_pendaftaran'],
+  ['/api/admin/house-status-requests', 'admin_pendaftaran'],
+  ['/api/admin/documents', 'admin_warga'],
+  ['/api/admin/export-warga', 'admin_warga'],
+  ['/api/admin/reset-user-password', 'admin_warga'],
+  ['/api/admin/notifications', 'admin_riwayat'],
+  ['/api/admin/announcements', 'admin_berita'],
+  ['/api/admin/emergency-contacts', 'admin_berita'],
+  ['/api/admin/tasks', 'admin_kesepakatan'],
+  ['/api/admin/logistics', 'admin_logistik'],
+  ['/api/admin/committee', 'admin_pengurus'],
+  ['/api/admin/admins', 'admin_pengurus'],
+];
+
 export function findMenuKeyForPath(pathname: string): string | null {
   for (const item of TOGGLEABLE_MENUS) {
     if (pathname === item.href || pathname.startsWith(`${item.href}/`)) {
       return item.key;
     }
   }
+  for (const [prefix, key] of API_PREFIX_TO_MENU_KEY) {
+    if (pathname === prefix || pathname.startsWith(`${prefix}/`)) {
+      return key;
+    }
+  }
   return null;
+}
+
+export function getDefaultAdminPath(
+  role: string | null | undefined,
+  disabledMenus: string[],
+): string {
+  if (!disabledMenus.includes('admin_rumah')) return '/admin/rumah';
+  const firstEnabled = TOGGLEABLE_MENUS.find(
+    (m) => m.group === 'admin' && !disabledMenus.includes(m.key),
+  );
+  if (firstEnabled) return firstEnabled.href;
+  if (role === 'superadmin') return '/admin/menu-config';
+  return '/';
 }
 
 export function isPathDisabledForRole(

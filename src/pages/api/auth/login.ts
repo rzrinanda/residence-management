@@ -1,4 +1,9 @@
-import { isAdminRole } from '../../../lib/auth';
+import {
+  getCachedDisabledMenus,
+  isAdminRole,
+  type UserHouse,
+  type UserProfile,
+} from '../../../lib/auth';
 import type { APIRoute } from 'astro';
 import {
   adminUsernameToInternalEmail,
@@ -9,6 +14,11 @@ import {
   sanitizeNik,
   sanitizeUsername,
 } from '../../../lib/domain';
+import { getDefaultAdminPath } from '../../../lib/menu-config';
+import {
+  computeAuthCookieFingerprint,
+  writeSessionCacheCookie,
+} from '../../../lib/session-cache';
 import { createSupabaseServerClient, getSupabaseConfig } from '../../../lib/supabase';
 
 function redirectTo(path: string, params: Record<string, string>): Response {
@@ -24,8 +34,15 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
     return new Response('Permintaan tidak diizinkan.', { status: 403 });
   }
 
-  const supabase = createSupabaseServerClient(request, cookies);
-  const { internalEmailDomain } = getSupabaseConfig();
+  const capturedCookies = new Map<string, string>();
+  const supabase = createSupabaseServerClient(request, cookies, (items) => {
+    for (const c of items) {
+      if (c.value) capturedCookies.set(c.name, c.value);
+      else capturedCookies.delete(c.name);
+    }
+  });
+  const cfg = getSupabaseConfig();
+  const { internalEmailDomain } = cfg;
 
   const form = await request.formData();
   const loginType = String(form.get('login_type') ?? 'user') === 'admin' ? 'admin' : 'user';
@@ -39,6 +56,11 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
   if (!password) {
     return redirectTo(failPath, { error: 'Password wajib diisi.' });
   }
+
+  const buildFingerprintFromCaptured = () => {
+    const cookieStr = [...capturedCookies.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+    return computeAuthCookieFingerprint(cookieStr);
+  };
 
   if (loginType === 'admin') {
     const rawUsername = String(form.get('username') ?? '').trim();
@@ -64,12 +86,28 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
       });
     }
 
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role, is_active')
-      .eq('id', data.user.id)
-      .maybeSingle();
+    const [profileRes, disabledMenus, unreadRes, pendingRegRes, pendingStatusRes] = await Promise.all([
+      supabase
+        .from('profiles')
+        .select('id, role, nik, username, full_name, phone, kk_number, is_active')
+        .eq('id', data.user.id)
+        .maybeSingle(),
+      getCachedDisabledMenus(supabase),
+      supabase
+        .from('resident_change_logs')
+        .select('*', { count: 'exact', head: true })
+        .eq('is_read_by_admin', false),
+      supabase
+        .from('registration_requests')
+        .select('*', { count: 'exact', head: true })
+        .eq('status', 'pending_approval'),
+      supabase
+        .from('house_status_requests')
+        .select('*', { count: 'exact', head: true })
+        .eq('status', 'pending'),
+    ]);
 
+    const profile = profileRes.data as UserProfile | null;
     if (!profile || !profile.is_active || !isAdminRole(profile.role)) {
       await supabase.auth.signOut();
       return redirectTo('/admin/login', {
@@ -78,9 +116,28 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
       });
     }
 
+    const authFp = buildFingerprintFromCaptured();
+    if (authFp && cfg.serviceRoleKey) {
+      writeSessionCacheCookie(
+        cookies,
+        {
+          userId: data.user.id,
+          profile,
+          house: null,
+          houseRole: null,
+          unreadChangeCount: unreadRes.count ?? 0,
+          pendingCount: (pendingRegRes.count ?? 0) + (pendingStatusRes.count ?? 0),
+          disabledMenus,
+        },
+        authFp,
+        cfg.serviceRoleKey,
+        import.meta.env.PROD,
+      );
+    }
+
     return new Response(null, {
       status: 303,
-      headers: { Location: '/admin/rumah' },
+      headers: { Location: getDefaultAdminPath(profile.role, disabledMenus) },
     });
   }
 
@@ -108,18 +165,65 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
     });
   }
 
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role, is_active')
-    .eq('id', data.user.id)
-    .maybeSingle();
+  const [profileRes, membershipRes, disabledMenus] = await Promise.all([
+    supabase
+      .from('profiles')
+      .select('id, role, nik, username, full_name, phone, kk_number, is_active')
+      .eq('id', data.user.id)
+      .maybeSingle(),
+    supabase
+      .from('house_users')
+      .select(
+        'member_role, houses:house_id(id, block, house_number, display_label, status, occupancy_type, deactivated_reason)',
+      )
+      .eq('user_id', data.user.id)
+      .maybeSingle(),
+    getCachedDisabledMenus(supabase),
+  ]);
 
+  const profile = profileRes.data as UserProfile | null;
   if (!profile || !profile.is_active) {
     await supabase.auth.signOut();
     return redirectTo('/login', {
       error: 'Akun warga belum aktif atau dinonaktifkan. Hubungi Admin pengurus.',
       nik,
     });
+  }
+
+  let resolvedHouse = (membershipRes.data?.houses as unknown as UserHouse | null) ?? null;
+  let resolvedRole: 'head' | 'member' | null = membershipRes.data?.member_role
+    ? (membershipRes.data.member_role as 'head' | 'member')
+    : null;
+
+  if (!resolvedHouse && !isAdminRole(profile.role)) {
+    const { data: directHouse } = await supabase
+      .from('houses')
+      .select('id, block, house_number, display_label, status, occupancy_type, deactivated_reason')
+      .eq('head_of_household_id', data.user.id)
+      .maybeSingle();
+    if (directHouse) {
+      resolvedHouse = directHouse as UserHouse;
+      resolvedRole = 'head';
+    }
+  }
+
+  const authFp = buildFingerprintFromCaptured();
+  if (authFp && cfg.serviceRoleKey) {
+    writeSessionCacheCookie(
+      cookies,
+      {
+        userId: data.user.id,
+        profile,
+        house: resolvedHouse,
+        houseRole: resolvedRole,
+        unreadChangeCount: 0,
+        pendingCount: 0,
+        disabledMenus,
+      },
+      authFp,
+      cfg.serviceRoleKey,
+      import.meta.env.PROD,
+    );
   }
 
   return new Response(null, {

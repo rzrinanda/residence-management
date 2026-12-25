@@ -436,7 +436,7 @@ const noPhoneCount = prepared.filter((p) => p.validRecipients.length === 0).leng
       });
     }
 
-    function logReminderAndMarkRow(link) {
+    function logReminderAndMarkRow(link, forceResend) {
       var row = link.closest('[data-wa-row]');
       var payload = {
         billing_item_id: link.getAttribute('data-bill-id') || '',
@@ -445,6 +445,7 @@ const noPhoneCount = prepared.filter((p) => p.validRecipients.length === 0).leng
         recipient_name: link.getAttribute('data-name') || '',
         recipient_phone: link.getAttribute('data-phone') || '',
         message_preview: link.getAttribute('data-msg') || '',
+        force: Boolean(forceResend),
       };
 
       fetch('/api/admin/billing-reminders', {
@@ -454,10 +455,17 @@ const noPhoneCount = prepared.filter((p) => p.validRecipients.length === 0).leng
         keepalive: true,
       })
         .then(function (res) {
-          return res.json();
+          return res.json().then(function (data) {
+            return { ok: res.ok, status: res.status, data: data };
+          });
         })
-        .then(function (data) {
+        .then(function (result) {
           if (!row) return;
+          var data = result.data;
+          // Only mark row as reminded when server persisted log or confirmed a recent 24h log exists
+          if (!result.ok && !(result.status === 409 && data && data.code === 'RECENTLY_REMINDED')) {
+            return;
+          }
           row.setAttribute('data-reminded', '1');
           var statusBox = row.querySelector('[data-wa-status-box]');
           if (statusBox) {
@@ -491,14 +499,15 @@ const noPhoneCount = prepared.filter((p) => p.validRecipients.length === 0).leng
       var sendLink = target.closest('[data-wa-send-link]');
       if (sendLink) {
         var row = sendLink.closest('[data-wa-row]');
-        if (row && row.getAttribute('data-reminded') === '1') {
+        var isResend = Boolean(row && row.getAttribute('data-reminded') === '1');
+        if (isResend) {
           var ok = window.confirm('Unit ini sudah diingatkan dalam 24 jam terakhir. Tetap kirim pengingat ulang via WhatsApp?');
           if (!ok) {
             event.preventDefault();
             return;
           }
         }
-        logReminderAndMarkRow(sendLink);
+        logReminderAndMarkRow(sendLink, isResend);
         return;
       }
 

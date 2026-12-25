@@ -27,6 +27,7 @@ export function getSupabaseConfig() {
 export function createSupabaseServerClient(
   request: Request,
   cookies: AstroCookies,
+  onCookiesSet?: (items: Array<{ name: string; value: string }>) => void,
 ): SupabaseClient | null {
   const { url, publishableKey } = getSupabaseConfig();
   if (!url || !publishableKey) return null;
@@ -42,6 +43,9 @@ export function createSupabaseServerClient(
         }));
       },
       setAll(cookiesToSet) {
+        if (onCookiesSet) {
+          onCookiesSet(cookiesToSet.map(({ name, value }) => ({ name, value })));
+        }
         cookiesToSet.forEach(({ name, value, options }) => {
           cookies.set(name, value, {
             path: '/',

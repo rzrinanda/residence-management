@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { isSuperAdminRole } from '../../../lib/auth';
+import { invalidateDisabledMenusCache, isSuperAdminRole } from '../../../lib/auth';
 import { isSameOriginPost } from '../../../lib/domain';
 import { TOGGLEABLE_MENUS } from '../../../lib/menu-config';
 import { createSupabaseServerClient } from '../../../lib/supabase';
@@ -44,6 +44,8 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
   if (error) {
     return redirectMenuConfig({ error: `Gagal menyimpan pengaturan menu: ${error.message}` });
   }
+
+  invalidateDisabledMenusCache();
 
   const msg =
     disabledMenus.length === 0

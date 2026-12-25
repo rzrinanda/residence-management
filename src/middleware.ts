@@ -1,6 +1,6 @@
 import { defineMiddleware } from 'astro:middleware';
 import { isAdminRole, isSuperAdminRole, loadSessionContext } from './lib/auth';
-import { isPathDisabledForRole } from './lib/menu-config';
+import { getDefaultAdminPath, isPathDisabledForRole } from './lib/menu-config';
 import { clearSessionCacheCookie } from './lib/session-cache';
 
 export const onRequest = defineMiddleware(async (context, next) => {
@@ -23,27 +23,25 @@ export const onRequest = defineMiddleware(async (context, next) => {
     pathname.startsWith('/api/admin/menu-config')
   ) {
     if (!role) {
+      if (pathname.startsWith('/api/')) {
+        return new Response('Autentikasi diperlukan.', { status: 401 });
+      }
       return context.redirect('/admin/login');
     }
     if (!isSuperAdminRole(role)) {
       if (pathname.startsWith('/api/')) {
         return new Response('Akses khusus Superadmin.', { status: 403 });
       }
-      return context.redirect(isAdminRole(role) ? '/admin/rumah' : '/');
+      return context.redirect(isAdminRole(role) ? getDefaultAdminPath(role, session.disabledMenus) : '/');
     }
   }
 
-  // Enforce superadmin disabled-menu configuration on GET page navigation
-  if (
-    (context.request.method === 'GET' || context.request.method === 'HEAD') &&
-    !pathname.startsWith('/api/') &&
-    role &&
-    isPathDisabledForRole(pathname, role, session.disabledMenus)
-  ) {
-    const fallback =
-      isAdminRole(role) && !session.disabledMenus.includes('admin_rumah')
-        ? '/admin/rumah'
-        : '/';
+  // Enforce superadmin disabled-menu configuration on both page navigation and API endpoints
+  if (role && isPathDisabledForRole(pathname, role, session.disabledMenus)) {
+    if (pathname.startsWith('/api/')) {
+      return new Response('Fitur atau menu ini sedang dinonaktifkan oleh Superadmin.', { status: 403 });
+    }
+    const fallback = isAdminRole(role) ? getDefaultAdminPath(role, session.disabledMenus) : '/';
     const msg = encodeURIComponent('Menu tersebut sedang dinonaktifkan oleh Superadmin.');
     return context.redirect(`${fallback}?error=${msg}`);
   }

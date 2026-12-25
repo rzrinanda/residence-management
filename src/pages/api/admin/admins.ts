@@ -5,7 +5,11 @@ import {
   isSameOriginPost,
   isValidUsername,
 } from '../../../lib/domain';
-import { createSupabaseAdminClient, getSupabaseConfig } from '../../../lib/supabase';
+import {
+  createSupabaseAdminClient,
+  createSupabaseServerClient,
+  getSupabaseConfig,
+} from '../../../lib/supabase';
 
 function redirectPengurus(params: Record<string, string>): Response {
   const qs = new URLSearchParams(params).toString();
@@ -15,7 +19,7 @@ function redirectPengurus(params: Record<string, string>): Response {
   });
 }
 
-export const POST: APIRoute = async ({ request, locals, url }) => {
+export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
   if (!isSameOriginPost(request, url)) {
     return new Response('Permintaan tidak diizinkan.', { status: 403 });
   }
@@ -26,8 +30,9 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
   }
 
   const admin = createSupabaseAdminClient();
+  const actorClient = createSupabaseServerClient(request, cookies) ?? admin;
   const { internalEmailDomain } = getSupabaseConfig();
-  if (!admin) {
+  if (!admin || !actorClient) {
     return redirectPengurus({
       error: 'Konfigurasi SUPABASE_SERVICE_ROLE_KEY di server belum diisi.',
     });
@@ -63,7 +68,8 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
       return redirectPengurus({ error: 'Hanya Superadmin yang dapat mengubah status akun Superadmin.' });
     }
 
-    const { error: updErr } = await admin
+    // Use acting admin's JWT client so audit_logs records the real actor_id instead of Sistem/Server
+    const { error: updErr } = await actorClient
       .from('profiles')
       .update({ is_active: nextActive })
       .eq('id', targetAdmin.id)
@@ -71,6 +77,19 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
 
     if (updErr) {
       return redirectPengurus({ error: `Gagal memperbarui status admin: ${updErr.message}` });
+    }
+
+    // Ban/unban in Supabase Auth so deactivated admins cannot continue using existing sessions
+    const { error: banErr } = await admin.auth.admin.updateUserById(targetAdmin.id, {
+      ban_duration: nextActive ? 'none' : '876000h',
+    });
+    if (banErr) {
+      // Roll back profiles.is_active if Auth ban/unban failed
+      await actorClient
+        .from('profiles')
+        .update({ is_active: !nextActive })
+        .eq('id', targetAdmin.id);
+      return redirectPengurus({ error: `Gagal memperbarui status sesi Auth admin: ${banErr.message}` });
     }
 
     return redirectPengurus({
@@ -152,7 +171,8 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
       }
     }
 
-    if (usernameChanged || wantsPasswordUpdate || nextRole !== targetAdmin.role) {
+    const didAuthUpdate = usernameChanged || wantsPasswordUpdate || nextRole !== targetAdmin.role;
+    if (didAuthUpdate) {
       const authUpdates: {
         email?: string;
         email_confirm?: boolean;
@@ -182,7 +202,7 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
       }
     }
 
-    const { error: profUpdErr } = await admin
+    const { error: profUpdErr } = await actorClient
       .from('profiles')
       .update({
         role: nextRole,
@@ -193,6 +213,16 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
       .in('role', ['admin', 'superadmin']);
 
     if (profUpdErr) {
+      // Roll back Auth email & app_metadata if profile update failed
+      if (didAuthUpdate && targetAdmin.username) {
+        await admin.auth.admin
+          .updateUserById(targetAdmin.id, {
+            email: adminUsernameToInternalEmail(targetAdmin.username, internalEmailDomain),
+            email_confirm: true,
+            app_metadata: { role: targetAdmin.role, username: targetAdmin.username },
+          })
+          .catch(() => {});
+      }
       return redirectPengurus({
         error: `Gagal memperbarui profil admin: ${profUpdErr.message}`,
       });

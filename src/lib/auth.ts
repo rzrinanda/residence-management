@@ -1,5 +1,24 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AstroCookies } from 'astro';
 import { sanitizeDisabledMenus } from './menu-config';
+
+const DISABLED_MENUS_CACHE_TTL_MS = 15_000;
+let disabledMenusCache: { expiresAt: number; value: string[] } | null = null;
+
+export function invalidateDisabledMenusCache(): void {
+  disabledMenusCache = null;
+}
+
+export async function getCachedDisabledMenus(supabase: SupabaseClient): Promise<string[]> {
+  const now = Date.now();
+  if (disabledMenusCache && disabledMenusCache.expiresAt > now) {
+    return disabledMenusCache.value;
+  }
+  const { data } = await supabase.from('app_settings').select('disabled_menus').eq('id', 1).maybeSingle();
+  const clean = sanitizeDisabledMenus((data as { disabled_menus?: unknown } | null)?.disabled_menus);
+  disabledMenusCache = { expiresAt: now + DISABLED_MENUS_CACHE_TTL_MS, value: clean };
+  return clean;
+}
 import {
   clearSessionCacheCookie,
   computeAuthCookieFingerprint,
@@ -96,11 +115,12 @@ export async function loadSessionContext(
     url.pathname !== '/admin/login' &&
     url.pathname !== '/daftar';
   const hasFreshRedirectFlag = url.searchParams.has('notice') || url.searchParams.has('error');
-  const cacheSecret = cfg.serviceRoleKey || cfg.publishableKey;
+  // Never fall back to public publishableKey for HMAC signing; require server-only serviceRoleKey
+  const cacheSecret = cfg.serviceRoleKey;
   const authFingerprint = computeAuthCookieFingerprint(cookieHeader);
 
   // Fast-path for smooth menu-to-menu GET page transitions using signed HTTP-only cookie cache (60s TTL)
-  if (isGetPage && !hasFreshRedirectFlag && authFingerprint) {
+  if (isGetPage && !hasFreshRedirectFlag && authFingerprint && cacheSecret) {
     const rawCache = cookies.get(SESSION_CACHE_COOKIE)?.value;
     const cached = decodeSessionCacheCookie(rawCache, authFingerprint, cacheSecret);
     if (cached) {
@@ -175,7 +195,7 @@ export async function loadSessionContext(
   const profileIsAdmin = isAdminRole(profile.role);
   const needAdminCounts = profileIsAdmin && !isApiPath;
 
-  const [{ data: membership }, settingsRes, unreadRes, pendingRegRes, pendingStatusRes] = await Promise.all([
+  const [{ data: membership }, disabledMenus, unreadRes, pendingRegRes, pendingStatusRes] = await Promise.all([
     supabase
       .from('house_users')
       .select(
@@ -183,9 +203,7 @@ export async function loadSessionContext(
       )
       .eq('user_id', userId)
       .maybeSingle(),
-    !isApiPath
-      ? supabase.from('app_settings').select('disabled_menus').eq('id', 1).maybeSingle()
-      : Promise.resolve({ data: null }),
+    getCachedDisabledMenus(supabase),
     needAdminCounts
       ? supabase
           .from('resident_change_logs')
@@ -226,9 +244,6 @@ export async function loadSessionContext(
 
   const unreadChangeCount = unreadRes.count ?? 0;
   const pendingCount = (pendingRegRes.count ?? 0) + (pendingStatusRes.count ?? 0);
-  const disabledMenus = sanitizeDisabledMenus(
-    (settingsRes.data as { disabled_menus?: unknown } | null)?.disabled_menus,
-  );
 
   if (isGetPage && authFingerprint && cacheSecret) {
     writeSessionCacheCookie(

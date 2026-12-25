@@ -34,6 +34,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
   let recipientName = '';
   let recipientPhone = '';
   let messagePreview = '';
+  let forceResend = false;
 
   const contentType = request.headers.get('content-type') ?? '';
   if (contentType.includes('application/json')) {
@@ -44,6 +45,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
     recipientName = String(body.recipient_name ?? '').trim().slice(0, 120);
     recipientPhone = String(body.recipient_phone ?? '').trim();
     messagePreview = String(body.message_preview ?? '').trim().slice(0, 1500);
+    forceResend = body.force === true || String(body.force ?? '') === 'true';
   } else {
     const form = await request.formData();
     billingItemId = String(form.get('billing_item_id') ?? '').trim();
@@ -52,6 +54,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
     recipientName = String(form.get('recipient_name') ?? '').trim().slice(0, 120);
     recipientPhone = String(form.get('recipient_phone') ?? '').trim();
     messagePreview = String(form.get('message_preview') ?? '').trim().slice(0, 1500);
+    forceResend = String(form.get('force') ?? '') === 'true';
   }
 
   const normalizedPhone = normalizeIndonesianPhone(recipientPhone);
@@ -60,6 +63,48 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
       JSON.stringify({ ok: false, error: 'Data tagihan, unit rumah, atau nomor WhatsApp tidak valid.' }),
       { status: 400, headers: { 'Content-Type': 'application/json' } },
     );
+  }
+
+  // Verify billing_item belongs to the specified house
+  const { data: billRow } = await supabase
+    .from('billing_items')
+    .select('id, house_id')
+    .eq('id', billingItemId)
+    .eq('house_id', houseId)
+    .maybeSingle();
+
+  if (!billRow) {
+    return new Response(
+      JSON.stringify({ ok: false, error: 'Tagihan tidak cocok dengan unit rumah yang dipilih.' }),
+      { status: 400, headers: { 'Content-Type': 'application/json' } },
+    );
+  }
+
+  // Server-side 24h anti-duplicate guard unless admin explicitly confirmed resend
+  if (!forceResend) {
+    const sinceIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const { data: recentLog } = await supabase
+      .from('billing_reminders')
+      .select('id, sent_at, sent_by_name')
+      .eq('billing_item_id', billingItemId)
+      .gte('sent_at', sinceIso)
+      .order('sent_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (recentLog) {
+      return new Response(
+        JSON.stringify({
+          ok: false,
+          code: 'RECENTLY_REMINDED',
+          error: 'Tagihan ini sudah diingatkan dalam 24 jam terakhir.',
+          sentAt: recentLog.sent_at,
+          sentAtFormatted: formatTransferDateTime(recentLog.sent_at as string),
+          sentByName: recentLog.sent_by_name,
+        }),
+        { status: 409, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
   }
 
   const sentByName = profile.full_name || profile.username || 'Admin';

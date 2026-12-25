@@ -3,6 +3,9 @@ import {
   adminUsernameToInternalEmail,
   buildHouseCode,
   compareHousesNatural,
+  getNextMonthStartIso,
+  getWibTodayIso,
+  isValidIsoDate,
   isValidNik,
   isValidUsername,
   loginIdentifierToInternalEmail,
@@ -10,6 +13,7 @@ import {
   nikToInternalEmail,
   parseHouseCode,
   parseHousesCsv,
+  sanitizeCsvCell,
   sanitizeNik,
   verifyAdminUsernameConfirmation,
 } from '../src/lib/domain';
@@ -98,6 +102,27 @@ describe('GVUB LCS house code parsing and natural sorting', () => {
     ];
     const sorted = [...unsorted].sort(compareHousesNatural).map((h) => `${h.block} No ${h.houseNumber}`);
     expect(sorted).toEqual(['B No 2', 'B No 11', 'B1 No 5', 'D1 No 2', 'D2 No 6', 'F4 No 3']);
+  });
+});
+
+describe('Date validation and CSV formula injection protection', () => {
+  it('validates real calendar ISO dates and computes next month start safely', () => {
+    expect(isValidIsoDate('2026-02-28')).toBe(true);
+    expect(isValidIsoDate('2026-02-29')).toBe(false);
+    expect(isValidIsoDate('2026-02-31')).toBe(false);
+    expect(isValidIsoDate('2026-13-01')).toBe(false);
+    expect(getNextMonthStartIso(2026, 2)).toBe('2026-03-01');
+    expect(getNextMonthStartIso(2026, 12)).toBe('2027-01-01');
+    expect(getWibTodayIso(new Date('2026-12-25T18:00:00Z'))).toBe('2026-12-26');
+  });
+
+  it('neutralizes Excel formula injection while preserving numbers and quoting commas', () => {
+    expect(sanitizeCsvCell('=CMD|"/C calc"!A0')).toBe(`"'=CMD|""/C calc""!A0"`);
+    expect(sanitizeCsvCell('+SUM(A1:A5)')).toBe("'+SUM(A1:A5)");
+    expect(sanitizeCsvCell('-1000')).toBe("'-1000");
+    expect(sanitizeCsvCell('@HYPERLINK("http://evil")')).toBe(`"'@HYPERLINK(""http://evil"")"`);
+    expect(sanitizeCsvCell(-150000)).toBe('-150000');
+    expect(sanitizeCsvCell('Budi, Santoso')).toBe('"Budi, Santoso"');
   });
 });
 

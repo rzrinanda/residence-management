@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { isAdminRole, isSuperAdminRole } from '../src/lib/auth';
 import {
   formatAuditTimestampMs,
+  getDefaultAdminPath,
   isPathDisabledForRole,
   sanitizeDisabledMenus,
 } from '../src/lib/menu-config';
@@ -27,8 +28,26 @@ describe('Superadmin roles, menu enable/disable config, and millisecond audit ti
     expect(isPathDisabledForRole('/logistik', 'user', disabled)).toBe(true);
     expect(isPathDisabledForRole('/pembayaran', 'user', disabled)).toBe(false);
     expect(isPathDisabledForRole('/admin/keuangan', 'admin', disabled)).toBe(true);
+    expect(isPathDisabledForRole('/api/logistics/request', 'user', disabled)).toBe(true);
+    expect(isPathDisabledForRole('/api/admin/expenses', 'admin', disabled)).toBe(true);
+    expect(isPathDisabledForRole('/api/payments/submit', 'user', disabled)).toBe(false);
     expect(isPathDisabledForRole('/admin/menu-config', 'superadmin', disabled)).toBe(false);
     expect(isPathDisabledForRole('/admin/audit-log', 'superadmin', disabled)).toBe(false);
+
+    expect(getDefaultAdminPath('admin', [])).toBe('/admin/rumah');
+    expect(getDefaultAdminPath('admin', ['admin_rumah'])).toBe('/admin/keuangan');
+    expect(getDefaultAdminPath('superadmin', [
+      'admin_keuangan',
+      'admin_tagihan',
+      'admin_rumah',
+      'admin_pendaftaran',
+      'admin_warga',
+      'admin_riwayat',
+      'admin_berita',
+      'admin_kesepakatan',
+      'admin_logistik',
+      'admin_pengurus',
+    ])).toBe('/admin/menu-config');
   });
 
   it('formats audit log timestamps in WIB with exact 3-digit millisecond precision', () => {
