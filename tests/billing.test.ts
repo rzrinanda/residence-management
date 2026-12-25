@@ -8,7 +8,10 @@ import {
   formatRupiah,
   formatTransferDateTime,
   getCurrentWibDateTimeLocal,
+  isReminderInCooldown,
+  normalizeIndonesianPhone,
   parseTransferDateTimeInput,
+  renderWhatsAppReminderMessage,
 } from '../src/lib/billing';
 
 describe('Sprint 4 billing engine and receipt formatting', () => {
@@ -71,5 +74,34 @@ describe('Sprint 4 billing engine and receipt formatting', () => {
 
     const localDefault = getCurrentWibDateTimeLocal(new Date('2026-12-24T23:51:00.000Z'));
     expect(localDefault).toBe('2026-12-25T06:51');
+  });
+
+  it('normalizes Indonesian WhatsApp numbers, renders custom templates, and checks 24h cooldown', () => {
+    expect(normalizeIndonesianPhone('0812-3456-7890')).toBe('6281234567890');
+    expect(normalizeIndonesianPhone('+62 813 1111 2222')).toBe('6281311112222');
+    expect(normalizeIndonesianPhone('8123456789')).toBe('628123456789');
+    expect(normalizeIndonesianPhone('12345')).toBeNull();
+
+    const msg = renderWhatsAppReminderMessage({
+      residentName: 'Budi Santoso',
+      houseLabel: 'D1 No 2',
+      periodLabel: 'Desember 2026',
+      totalAmount: 150000,
+      airAmount: 50000,
+      sampahAmount: 30000,
+      keamananAmount: 70000,
+      dueDate: '2026-12-20',
+      bankSummary: 'BCA 1234567890 a.n. Paguyuban GVUB LCS',
+      paymentUrl: 'https://gvub-lcs.vercel.app/pembayaran',
+      template: 'Halo {nama} ({unit}): tagihan {periode} = {total}. Bayar via {rekening} di {link_bayar}.',
+    });
+    expect(msg).toBe(
+      'Halo Budi Santoso (D1 No 2): tagihan Desember 2026 = Rp 150.000. Bayar via BCA 1234567890 a.n. Paguyuban GVUB LCS di https://gvub-lcs.vercel.app/pembayaran.',
+    );
+
+    const now = new Date('2026-12-25T08:00:00Z');
+    expect(isReminderInCooldown('2026-12-25T02:00:00Z', now, 24)).toBe(true);
+    expect(isReminderInCooldown('2026-12-24T07:59:00Z', now, 24)).toBe(false);
+    expect(isReminderInCooldown(null, now, 24)).toBe(false);
   });
 });

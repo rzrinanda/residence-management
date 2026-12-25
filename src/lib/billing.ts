@@ -46,7 +46,33 @@ export function filterBillableActiveHouses<T extends { status: string }>(houses:
   return houses.filter((h) => h.status === 'active');
 }
 
-export function buildWhatsAppReminderUrl(params: {
+export const DEFAULT_WA_REMINDER_TEMPLATE = [
+  'Halo Bapak/Ibu {nama} (Unit {unit}),',
+  '',
+  'Mengingatkan tagihan iuran Perumahan GVUB LCS periode {periode} sebesar {total}.',
+  'Rincian: Air {air}, Sampah {sampah}, Keamanan {keamanan}.',
+  'Jatuh tempo: {jatuh_tempo}.',
+  '',
+  'Rekening tujuan: {rekening}',
+  'Unggah bukti transfer di portal warga: {link_bayar}',
+  '',
+  'Terima kasih.',
+].join('\n');
+
+export function normalizeIndonesianPhone(phone: string): string | null {
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 9 || digits.length > 15) return null;
+
+  if (digits.startsWith('0')) {
+    return `62${digits.slice(1)}`;
+  }
+  if (digits.startsWith('62')) {
+    return digits;
+  }
+  return `62${digits}`;
+}
+
+export interface WhatsAppReminderParams {
   phone: string;
   houseLabel: string;
   periodLabel: string;
@@ -54,24 +80,53 @@ export function buildWhatsAppReminderUrl(params: {
   airAmount: number;
   sampahAmount: number;
   keamananAmount: number;
-}): string | null {
-  const digits = params.phone.replace(/\D/g, '');
-  if (digits.length < 9) return null;
+  residentName?: string;
+  dueDate?: string | null;
+  bankSummary?: string;
+  paymentUrl?: string;
+  template?: string;
+}
 
-  const normalized = digits.startsWith('0')
-    ? `62${digits.slice(1)}`
-    : digits.startsWith('62')
-      ? digits
-      : `62${digits}`;
+export function renderWhatsAppReminderMessage(params: Omit<WhatsAppReminderParams, 'phone'>): string {
+  const tpl = (params.template ?? '').trim() || DEFAULT_WA_REMINDER_TEMPLATE;
+  const replacements: Record<string, string> = {
+    '{nama}': (params.residentName ?? '').trim() || `Warga ${params.houseLabel}`,
+    '{unit}': params.houseLabel,
+    '{periode}': params.periodLabel,
+    '{total}': formatRupiah(params.totalAmount),
+    '{air}': formatRupiah(params.airAmount),
+    '{sampah}': formatRupiah(params.sampahAmount),
+    '{keamanan}': formatRupiah(params.keamananAmount),
+    '{jatuh_tempo}': (params.dueDate ?? '').trim() || 'Akhir bulan berjalan',
+    '{rekening}': (params.bankSummary ?? '').trim() || 'Lihat di menu Pembayaran portal warga',
+    '{link_bayar}': (params.paymentUrl ?? '').trim() || 'https://gvub-lcs.vercel.app/pembayaran',
+  };
 
-  const message = [
-    `Halo Bapak/Ibu warga Perumahan GVUB LCS unit ${params.houseLabel},`,
-    `Mengingatkan tagihan iuran periode ${params.periodLabel} sebesar ${formatRupiah(params.totalAmount)}`,
-    `(Air ${formatRupiah(params.airAmount)}, Sampah ${formatRupiah(params.sampahAmount)}, Keamanan ${formatRupiah(params.keamananAmount)}).`,
-    `Silakan unggah bukti pembayaran melalui portal warga GVUB LCS. Terima kasih.`,
-  ].join('\n');
+  let output = tpl;
+  for (const [token, value] of Object.entries(replacements)) {
+    output = output.split(token).join(value);
+  }
+  return output.replace(/\n{3,}/g, '\n\n').trim();
+}
 
+export function buildWhatsAppReminderUrl(params: WhatsAppReminderParams): string | null {
+  const normalized = normalizeIndonesianPhone(params.phone);
+  if (!normalized) return null;
+
+  const message = renderWhatsAppReminderMessage(params);
   return `https://wa.me/${normalized}?text=${encodeURIComponent(message)}`;
+}
+
+export function isReminderInCooldown(
+  lastSentAtIso: string | null | undefined,
+  now: Date = new Date(),
+  cooldownHours = 24,
+): boolean {
+  if (!lastSentAtIso) return false;
+  const sentMs = Date.parse(lastSentAtIso);
+  if (Number.isNaN(sentMs)) return false;
+  const diffMs = now.getTime() - sentMs;
+  return diffMs >= 0 && diffMs < cooldownHours * 60 * 60 * 1000;
 }
 
 const WIB_LOCAL_PARTS = new Intl.DateTimeFormat('en-CA', {

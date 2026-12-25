@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { DEFAULT_WA_REMINDER_TEMPLATE } from '../../../lib/billing';
 import { isSameOriginPost } from '../../../lib/domain';
 import { createSupabaseServerClient } from '../../../lib/supabase';
 
@@ -42,6 +43,44 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
       headers: {
         Location: `/admin/pendaftaran?notice=${encodeURIComponent(`Batas maksimal user per rumah diperbarui menjadi ${maxUsers} user.`)}`,
       },
+    });
+  }
+
+  if (settingType === 'whatsapp_template') {
+    const resetDefault = String(form.get('reset_default') ?? '') === '1';
+    const rawTpl = String(form.get('whatsapp_reminder_template') ?? '').trim();
+    const templateValue = resetDefault
+      ? DEFAULT_WA_REMINDER_TEMPLATE
+      : rawTpl.slice(0, 1500);
+
+    if (!resetDefault && templateValue.length < 15) {
+      return new Response(null, {
+        status: 303,
+        headers: {
+          Location: `/admin/tagihan?error=${encodeURIComponent('Template pesan WhatsApp minimal 15 karakter.')}`,
+        },
+      });
+    }
+
+    const { error } = await supabase
+      .from('app_settings')
+      .update({ whatsapp_reminder_template: templateValue })
+      .eq('id', 1);
+
+    if (error) {
+      return new Response(null, {
+        status: 303,
+        headers: { Location: `/admin/tagihan?error=${encodeURIComponent(error.message)}` },
+      });
+    }
+
+    const noticeMsg = resetDefault
+      ? 'Template pesan pengingat WhatsApp dikembalikan ke bawaan sistem.'
+      : 'Template pesan pengingat WhatsApp berhasil disimpan.';
+
+    return new Response(null, {
+      status: 303,
+      headers: { Location: `/admin/tagihan?notice=${encodeURIComponent(noticeMsg)}` },
     });
   }
 

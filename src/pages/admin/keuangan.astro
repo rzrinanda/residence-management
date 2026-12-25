@@ -1,9 +1,13 @@
 ---
 import AppShell from '../../layouts/AppShell.astro';
 import CashflowChart from '../../components/CashflowChart.astro';
+import WhatsAppReminderPanel, {
+  type ReminderBillItem,
+  type ReminderRecipient,
+} from '../../components/WhatsAppReminderPanel.astro';
 import {
+  DEFAULT_WA_REMINDER_TEMPLATE,
   INDONESIAN_MONTHS,
-  buildWhatsAppReminderUrl,
   formatBillingPeriod,
   formatRupiah,
 } from '../../lib/billing';
@@ -44,19 +48,27 @@ interface ExpenseRow {
 
 interface ArrearsBillRow {
   id: string;
+  house_id: string;
   air_amount: number;
   sampah_amount: number;
   keamanan_amount: number;
   total_amount: number;
+  due_date: string | null;
   status: string;
   houses: {
     display_label: string;
     status: string;
-    profiles: { full_name: string; phone: string } | null;
+    profiles: { id: string; full_name: string; phone: string } | null;
+    house_users: Array<{
+      member_role: 'head' | 'member';
+      profiles: { id: string; full_name: string; phone: string } | null;
+    }>;
   } | null;
 }
 
 let arrearsMode: 'private_only' | 'all_residents' = 'private_only';
+let waTemplate = DEFAULT_WA_REMINDER_TEMPLATE;
+let bankSummary = 'Lihat di menu Pembayaran portal warga';
 let monthIncome = 0;
 let monthAir = 0;
 let monthSampah = 0;
@@ -66,14 +78,23 @@ let runningBalance = 0;
 let paidCount = 0;
 let activeBilledCount = 0;
 let expenses: ExpenseRow[] = [];
-let arrearsList: ArrearsBillRow[] = [];
+let arrearsReminderItems: ReminderBillItem[] = [];
 let chartSeries: MonthlyPoint[] = [];
 let pendingCount = 0;
 
 if (supabase) {
-  const [settingsRes, allPayRes, allExpRes, periodBillsRes, regPendingRes, statusPendingRes] =
+  const [settingsRes, banksRes, allPayRes, allExpRes, periodBillsRes, regPendingRes, statusPendingRes] =
     await Promise.all([
-      supabase.from('app_settings').select('arrears_visibility_mode').eq('id', 1).maybeSingle(),
+      supabase
+        .from('app_settings')
+        .select('arrears_visibility_mode, whatsapp_reminder_template')
+        .eq('id', 1)
+        .maybeSingle(),
+      supabase
+        .from('bank_accounts')
+        .select('bank_name, account_number, account_holder')
+        .eq('is_active', true)
+        .order('sort_order', { ascending: true }),
       supabase
         .from('payments')
         .select(
@@ -89,7 +110,7 @@ if (supabase) {
       supabase
         .from('billing_items')
         .select(
-          'id, air_amount, sampah_amount, keamanan_amount, total_amount, status, houses:house_id(display_label, status, profiles:head_of_household_id(full_name, phone))',
+          'id, house_id, air_amount, sampah_amount, keamanan_amount, total_amount, due_date, status, houses:house_id(display_label, status, profiles:head_of_household_id(id, full_name, phone), house_users(member_role, profiles:user_id(id, full_name, phone)))',
         )
         .eq('billing_year', year)
         .eq('billing_month', month)
@@ -106,6 +127,14 @@ if (supabase) {
 
   if (settingsRes.data?.arrears_visibility_mode === 'all_residents') {
     arrearsMode = 'all_residents';
+  }
+  if (settingsRes.data?.whatsapp_reminder_template) {
+    waTemplate = settingsRes.data.whatsapp_reminder_template;
+  }
+  if (banksRes.data && banksRes.data.length > 0) {
+    bankSummary = (banksRes.data as Array<{ bank_name: string; account_number: string; account_holder: string }>)
+      .map((b) => `${b.bank_name} ${b.account_number} a.n. ${b.account_holder}`)
+      .join(' / ');
   }
 
   const confirmedPayments = ((allPayRes.data ?? []) as unknown as Array<{
@@ -148,7 +177,72 @@ if (supabase) {
   const activePeriodBills = periodBills.filter((b) => b.houses?.status !== 'inactive');
   activeBilledCount = activePeriodBills.length;
   paidCount = activePeriodBills.filter((b) => b.status === 'paid').length;
-  arrearsList = activePeriodBills.filter((b) => b.status === 'unpaid' || b.status === 'rejected');
+  const arrearsList = activePeriodBills.filter((b) => b.status === 'unpaid' || b.status === 'rejected');
+
+  const unpaidIds = arrearsList.map((b) => b.id);
+  const lastReminderMap = new Map<
+    string,
+    { sentAt: string; sentByName: string; recipientName: string }
+  >();
+
+  if (unpaidIds.length > 0) {
+    const { data: remRows } = await supabase
+      .from('billing_reminders')
+      .select('billing_item_id, sent_at, sent_by_name, recipient_name')
+      .in('billing_item_id', unpaidIds)
+      .order('sent_at', { ascending: false })
+      .limit(1000);
+
+    for (const r of (remRows ?? []) as Array<{
+      billing_item_id: string;
+      sent_at: string;
+      sent_by_name: string;
+      recipient_name: string;
+    }>) {
+      if (!lastReminderMap.has(r.billing_item_id)) {
+        lastReminderMap.set(r.billing_item_id, {
+          sentAt: r.sent_at,
+          sentByName: r.sent_by_name,
+          recipientName: r.recipient_name,
+        });
+      }
+    }
+  }
+
+  arrearsReminderItems = arrearsList.map((b) => {
+    const recipMap = new Map<string, ReminderRecipient>();
+    if (b.houses?.profiles?.id) {
+      recipMap.set(b.houses.profiles.id, {
+        userId: b.houses.profiles.id,
+        fullName: b.houses.profiles.full_name || `Kepala Keluarga ${b.houses.display_label}`,
+        phone: b.houses.profiles.phone || '',
+        roleLabel: 'Kepala Keluarga',
+      });
+    }
+    for (const hu of b.houses?.house_users ?? []) {
+      if (hu.profiles?.id && !recipMap.has(hu.profiles.id)) {
+        recipMap.set(hu.profiles.id, {
+          userId: hu.profiles.id,
+          fullName: hu.profiles.full_name || 'User Tambahan',
+          phone: hu.profiles.phone || '',
+          roleLabel: hu.member_role === 'head' ? 'Kepala Keluarga' : 'User Tambahan',
+        });
+      }
+    }
+    return {
+      billingItemId: b.id,
+      houseId: b.house_id,
+      houseLabel: b.houses?.display_label ?? '-',
+      totalAmount: b.total_amount,
+      airAmount: b.air_amount,
+      sampahAmount: b.sampah_amount,
+      keamananAmount: b.keamanan_amount,
+      dueDate: b.due_date,
+      status: b.status,
+      recipients: Array.from(recipMap.values()),
+      lastReminder: lastReminderMap.get(b.id) ?? null,
+    };
+  });
 
   chartSeries = computeMonthlySeries({
     year,
@@ -162,6 +256,7 @@ if (supabase) {
 
 const compliancePct = computeCompliancePercent(paidCount, activeBilledCount);
 const todayIso = new Date().toISOString().slice(0, 10);
+const paymentUrl = `${Astro.url.origin}/pembayaran`;
 ---
 
 <AppShell
@@ -330,76 +425,15 @@ const todayIso = new Date().toISOString().slice(0, 10);
       </section>
     </div>
 
-    <!-- Unpaid Houses + 1-Click WhatsApp Reminder -->
-    <section aria-labelledby="arrears-list-heading" class="space-y-3">
-      <h2 id="arrears-list-heading" class="text-lg font-bold text-brand-pine">
-        Daftar Rumah Belum Lunas Periode {periodLabel} ({arrearsList.length})
-      </h2>
-
-      {
-        arrearsList.length === 0 ? (
-          <div class="bg-white border border-brand-stone/70 rounded-card p-5 text-sm text-brand-muted">
-            Tidak ada rumah aktif yang menunggak pada periode {periodLabel}.
-          </div>
-        ) : (
-          <div tabindex="0" role="region" aria-labelledby="arrears-caption" class="table-wrapper">
-            <table class="gvub-table">
-              <caption id="arrears-caption" class="visually-hidden">
-                Daftar rumah menunggak periode {periodLabel} beserta tombol pengingat WhatsApp
-              </caption>
-              <thead>
-                <tr>
-                  <th scope="col">Unit</th>
-                  <th scope="col">Kepala Keluarga</th>
-                  <th scope="col">Total Tagihan</th>
-                  <th scope="col">Pengingat WhatsApp</th>
-                </tr>
-              </thead>
-              <tbody>
-                {arrearsList.map((item) => {
-                  const waUrl = buildWhatsAppReminderUrl({
-                    phone: item.houses?.profiles?.phone ?? '',
-                    houseLabel: item.houses?.display_label ?? '-',
-                    periodLabel,
-                    totalAmount: item.total_amount,
-                    airAmount: item.air_amount,
-                    sampahAmount: item.sampah_amount,
-                    keamananAmount: item.keamanan_amount,
-                  });
-                  return (
-                    <tr>
-                      <th scope="row" class="font-bold text-brand-pine sm:whitespace-nowrap">
-                        {item.houses?.display_label ?? '-'}
-                      </th>
-                      <td data-label="Kepala Keluarga">
-                        {item.houses?.profiles?.full_name || 'Belum diisi'}
-                      </td>
-                      <td data-label="Tagihan" class="font-bold text-brand-alert">
-                        {formatRupiah(item.total_amount)}
-                      </td>
-                      <td class="cell-actions">
-                        {waUrl ? (
-                          <a
-                            href={waUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            class="inline-flex items-center min-h-[44px] px-3.5 py-1.5 rounded-control bg-brand-forest text-white text-xs font-bold hover:bg-brand-ink"
-                          >
-                            Kirim Pengingat WA
-                          </a>
-                        ) : (
-                          <span class="text-xs text-brand-muted">No HP belum diisi</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )
-      }
-    </section>
+    <!-- Unpaid Houses + Managed WhatsApp Reminder Queue -->
+    <WhatsAppReminderPanel
+      items={arrearsReminderItems}
+      periodLabel={periodLabel}
+      template={waTemplate}
+      bankSummary={bankSummary}
+      paymentUrl={paymentUrl}
+      showTemplateEditor={false}
+    />
 
     <!-- Monthly Expenses Form & List -->
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">

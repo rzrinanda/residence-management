@@ -1,0 +1,540 @@
+---
+import {
+  buildWhatsAppReminderUrl,
+  formatRupiah,
+  formatTransferDateTime,
+  isReminderInCooldown,
+  normalizeIndonesianPhone,
+  renderWhatsAppReminderMessage,
+} from '../lib/billing';
+
+export interface ReminderRecipient {
+  userId: string | null;
+  fullName: string;
+  phone: string;
+  roleLabel: string;
+}
+
+export interface ReminderBillItem {
+  billingItemId: string;
+  houseId: string;
+  houseLabel: string;
+  totalAmount: number;
+  airAmount: number;
+  sampahAmount: number;
+  keamananAmount: number;
+  dueDate: string | null;
+  status: string;
+  recipients: ReminderRecipient[];
+  lastReminder: {
+    sentAt: string;
+    sentByName: string;
+    recipientName: string;
+  } | null;
+}
+
+interface Props {
+  items: ReminderBillItem[];
+  periodLabel: string;
+  template: string;
+  bankSummary: string;
+  paymentUrl: string;
+  showTemplateEditor?: boolean;
+  headingNumber?: string;
+}
+
+const {
+  items,
+  periodLabel,
+  template,
+  bankSummary,
+  paymentUrl,
+  showTemplateEditor = true,
+  headingNumber = '',
+} = Astro.props;
+
+const now = new Date();
+const prepared = items.map((item) => {
+  const validRecipients = item.recipients
+    .map((r) => {
+      const normalized = normalizeIndonesianPhone(r.phone);
+      if (!normalized) return null;
+      const message = renderWhatsAppReminderMessage({
+        residentName: r.fullName,
+        houseLabel: item.houseLabel,
+        periodLabel,
+        totalAmount: item.totalAmount,
+        airAmount: item.airAmount,
+        sampahAmount: item.sampahAmount,
+        keamananAmount: item.keamananAmount,
+        dueDate: item.dueDate,
+        bankSummary,
+        paymentUrl,
+        template,
+      });
+      const waUrl = buildWhatsAppReminderUrl({
+        phone: normalized,
+        residentName: r.fullName,
+        houseLabel: item.houseLabel,
+        periodLabel,
+        totalAmount: item.totalAmount,
+        airAmount: item.airAmount,
+        sampahAmount: item.sampahAmount,
+        keamananAmount: item.keamananAmount,
+        dueDate: item.dueDate,
+        bankSummary,
+        paymentUrl,
+        template,
+      });
+      return { ...r, normalizedPhone: normalized, message, waUrl: waUrl ?? '' };
+    })
+    .filter((r): r is NonNullable<typeof r> => r !== null && r.waUrl.length > 0);
+
+  const inCooldown = isReminderInCooldown(item.lastReminder?.sentAt, now, 24);
+  return {
+    ...item,
+    validRecipients,
+    inCooldown,
+  };
+});
+
+const readyUnreminded = prepared.filter((p) => p.validRecipients.length > 0 && !p.inCooldown);
+const alreadyRemindedCount = prepared.filter((p) => p.inCooldown).length;
+const noPhoneCount = prepared.filter((p) => p.validRecipients.length === 0).length;
+---
+
+<section aria-labelledby="wa-reminder-heading" class="space-y-4">
+  <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+    <div>
+      <h2 id="wa-reminder-heading" class="text-lg font-bold text-brand-pine">
+        {headingNumber ? `${headingNumber} ` : ''}Pengingat Tagihan via WhatsApp ({periodLabel})
+      </h2>
+      <p class="text-xs text-brand-muted mt-0.5">
+        Hanya menargetkan rumah aktif berstatus Belum Bayar atau Ditolak. Setiap pengiriman dicatat agar antar admin tidak mengirim ganda dalam 24 jam.
+      </p>
+    </div>
+
+    {readyUnreminded.length > 0 && (
+      <button
+        type="button"
+        id="wa-quick-next-btn"
+        class="inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-control bg-brand-forest text-white text-xs font-bold hover:bg-brand-ink self-start sm:self-auto"
+      >
+        Buka &amp; Kirim Berikutnya (<span id="wa-queue-remaining">{readyUnreminded.length}</span> tersisa)
+      </button>
+    )}
+  </div>
+
+  <!-- Summary & Filter Bar -->
+  <div class="bg-white border border-brand-stone/70 rounded-card p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <div class="text-xs text-brand-muted flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span>
+        <strong class="text-brand-forest" id="wa-stat-pending">{readyUnreminded.length}</strong> siap diingatkan
+      </span>
+      <span>
+        <strong class="text-brand-pine" id="wa-stat-sent">{alreadyRemindedCount}</strong> sudah diingatkan 24 jam terakhir
+      </span>
+      <span>
+        <strong class="text-brand-terracotta">{noPhoneCount}</strong> belum isi No HP
+      </span>
+    </div>
+
+    <div class="flex flex-wrap gap-2" role="group" aria-label="Filter daftar pengingat">
+      <button
+        type="button"
+        data-wa-filter="unreminded"
+        class="min-h-[44px] px-3 py-1.5 rounded-control text-xs font-bold border bg-brand-pine text-white border-brand-pine"
+      >
+        Belum Diingatkan
+      </button>
+      <button
+        type="button"
+        data-wa-filter="all"
+        class="min-h-[44px] px-3 py-1.5 rounded-control text-xs font-bold border bg-white text-brand-pine border-brand-stone"
+      >
+        Semua ({prepared.length})
+      </button>
+      <button
+        type="button"
+        data-wa-filter="reminded"
+        class="min-h-[44px] px-3 py-1.5 rounded-control text-xs font-bold border bg-white text-brand-pine border-brand-stone"
+      >
+        Sudah Diingatkan
+      </button>
+    </div>
+  </div>
+
+  <!-- Editable WhatsApp Message Template -->
+  {showTemplateEditor && (
+    <details class="bg-white border border-brand-stone/70 rounded-card p-4">
+      <summary class="inline-flex items-center min-h-[44px] text-sm font-bold text-brand-pine hover:underline">
+        Atur Template Pesan Pengingat WhatsApp
+      </summary>
+      <form action="/api/admin/settings" method="POST" class="mt-3 space-y-3">
+        <input type="hidden" name="setting_type" value="whatsapp_template" />
+        <p class="text-xs text-brand-muted leading-relaxed">
+          Variabel otomatis yang tersedia: <code>{'{nama}'}</code>, <code>{'{unit}'}</code>, <code>{'{periode}'}</code>, <code>{'{total}'}</code>, <code>{'{air}'}</code>, <code>{'{sampah}'}</code>, <code>{'{keamanan}'}</code>, <code>{'{jatuh_tempo}'}</code>, <code>{'{rekening}'}</code>, <code>{'{link_bayar}'}</code>.
+        </p>
+        <div>
+          <label for="wa-template-input" class="visually-hidden">Template pesan pengingat WhatsApp</label>
+          <textarea
+            id="wa-template-input"
+            name="whatsapp_reminder_template"
+            rows="6"
+            required
+            maxlength="1500"
+            class="w-full text-sm"
+          >{template}</textarea>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button
+            type="submit"
+            class="min-h-[44px] px-4 py-2 rounded-control bg-brand-forest text-white text-xs font-bold hover:bg-brand-ink"
+          >
+            Simpan Template
+          </button>
+          <button
+            type="submit"
+            name="reset_default"
+            value="1"
+            class="min-h-[44px] px-4 py-2 rounded-control border border-brand-stone bg-white text-brand-muted text-xs font-bold hover:border-brand-forest hover:text-brand-pine"
+          >
+            Reset ke Bawaan
+          </button>
+        </div>
+      </form>
+    </details>
+  )}
+
+  {prepared.length === 0 ? (
+    <div class="bg-white border border-brand-stone/70 rounded-card p-5 text-sm text-brand-muted">
+      Tidak ada rumah aktif yang belum lunas pada periode {periodLabel}.
+    </div>
+  ) : (
+    <div tabindex="0" role="region" aria-labelledby="wa-table-caption" class="table-wrapper">
+      <table class="gvub-table">
+        <caption id="wa-table-caption" class="visually-hidden">
+          Daftar pengiriman pengingat tagihan WhatsApp periode {periodLabel}
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Unit &amp; Tagihan</th>
+            <th scope="col">Penerima Terdaftar</th>
+            <th scope="col">Status Pengingat</th>
+            <th scope="col">Aksi WhatsApp</th>
+          </tr>
+        </thead>
+        <tbody id="wa-reminder-tbody">
+          {prepared.map((row) => {
+            const firstRecipient = row.validRecipients[0] ?? null;
+            return (
+              <tr
+                data-wa-row
+                data-reminded={row.inCooldown ? '1' : '0'}
+                data-has-phone={firstRecipient ? '1' : '0'}
+              >
+                <th scope="row" class="sm:whitespace-nowrap">
+                  <span class="block font-extrabold text-brand-pine">{row.houseLabel}</span>
+                  <span class="block text-xs font-bold text-brand-alert">
+                    {formatRupiah(row.totalAmount)}
+                  </span>
+                </th>
+
+                <td data-label="Penerima">
+                  {row.validRecipients.length === 0 ? (
+                    <span class="text-xs text-brand-muted">Belum ada No HP terdaftar</span>
+                  ) : row.validRecipients.length === 1 ? (
+                    <div>
+                      <p class="text-sm font-bold text-brand-pine">
+                        {firstRecipient.fullName}
+                      </p>
+                      <p class="text-xs text-brand-muted">
+                        {firstRecipient.roleLabel} &middot; +{firstRecipient.normalizedPhone}
+                      </p>
+                    </div>
+                  ) : (
+                    <div class="w-full sm:max-w-[230px]">
+                      <label for={`wa-recip-${row.billingItemId}`} class="visually-hidden">
+                        Pilih penerima WhatsApp untuk {row.houseLabel}
+                      </label>
+                      <select
+                        id={`wa-recip-${row.billingItemId}`}
+                        data-wa-recipient-select
+                        class="w-full text-xs !min-h-[44px] !py-1.5"
+                      >
+                        {row.validRecipients.map((r, idx) => (
+                          <option
+                            value={String(idx)}
+                            data-url={r.waUrl}
+                            data-msg={r.message}
+                            data-user-id={r.userId ?? ''}
+                            data-name={r.fullName}
+                            data-phone={r.normalizedPhone}
+                          >
+                            {r.fullName} ({r.roleLabel})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </td>
+
+                <td data-label="Status">
+                  <div data-wa-status-box class="text-xs">
+                    {row.lastReminder ? (
+                      <div>
+                        <span
+                          class:list={[
+                            'inline-flex items-center px-2 py-0.5 rounded-control font-bold',
+                            row.inCooldown
+                              ? 'bg-brand-cream text-brand-ink border border-brand-forest'
+                              : 'bg-amber-50 text-amber-950 border border-amber-300',
+                          ]}
+                        >
+                          {row.inCooldown ? 'Sudah Diingatkan' : 'Perlu Pengingat Ulang'}
+                        </span>
+                        <p class="text-[11px] text-brand-muted mt-1">
+                          {formatTransferDateTime(row.lastReminder.sentAt)} oleh {row.lastReminder.sentByName || 'Admin'}
+                        </p>
+                      </div>
+                    ) : (
+                      <span class="inline-flex items-center px-2 py-0.5 rounded-control bg-red-50 text-brand-alert border border-brand-alert font-bold">
+                        Belum Diingatkan
+                      </span>
+                    )}
+                  </div>
+                </td>
+
+                <td data-label="Aksi" class="cell-actions">
+                  {firstRecipient ? (
+                    <div class="flex flex-wrap items-center gap-2">
+                      <a
+                        href={firstRecipient.waUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-wa-send-link
+                        data-bill-id={row.billingItemId}
+                        data-house-id={row.houseId}
+                        data-user-id={firstRecipient.userId ?? ''}
+                        data-name={firstRecipient.fullName}
+                        data-phone={firstRecipient.normalizedPhone}
+                        data-msg={firstRecipient.message}
+                        class:list={[
+                          'inline-flex items-center justify-center min-h-[44px] px-3.5 py-1.5 rounded-control text-xs font-bold',
+                          row.inCooldown
+                            ? 'border border-brand-forest bg-white text-brand-ink hover:bg-brand-cream'
+                            : 'bg-brand-forest text-white hover:bg-brand-ink',
+                        ]}
+                      >
+                        {row.inCooldown ? 'Kirim Ulang WA' : 'Kirim WA'}
+                      </a>
+
+                      <button
+                        type="button"
+                        data-wa-copy-btn
+                        data-msg={firstRecipient.message}
+                        class="inline-flex items-center justify-center min-h-[44px] px-3 py-1.5 rounded-control border border-brand-stone bg-white text-brand-pine text-xs font-bold hover:border-brand-forest"
+                      >
+                        Salin Pesan
+                      </button>
+                    </div>
+                  ) : (
+                    <span class="text-xs text-brand-muted">Lengkapi No HP di Data Warga</span>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  )}
+</section>
+
+<script is:inline>
+  (function () {
+    var tbody = document.getElementById('wa-reminder-tbody');
+    if (!tbody) return;
+
+    var filterBtns = document.querySelectorAll('[data-wa-filter]');
+    var quickNextBtn = document.getElementById('wa-quick-next-btn');
+    var remainingEl = document.getElementById('wa-queue-remaining');
+    var statPendingEl = document.getElementById('wa-stat-pending');
+    var statSentEl = document.getElementById('wa-stat-sent');
+
+    function updateCounters() {
+      var rows = tbody.querySelectorAll('[data-wa-row]');
+      var unremindedReady = 0;
+      var sentCount = 0;
+      for (var i = 0; i < rows.length; i++) {
+        var r = rows[i];
+        var isReminded = r.getAttribute('data-reminded') === '1';
+        var hasPhone = r.getAttribute('data-has-phone') === '1';
+        if (isReminded) sentCount += 1;
+        else if (hasPhone) unremindedReady += 1;
+      }
+      if (remainingEl) remainingEl.textContent = String(unremindedReady);
+      if (statPendingEl) statPendingEl.textContent = String(unremindedReady);
+      if (statSentEl) statSentEl.textContent = String(sentCount);
+      if (quickNextBtn) {
+        quickNextBtn.disabled = unremindedReady === 0;
+        if (unremindedReady === 0) {
+          quickNextBtn.textContent = 'Semua Penunggak Sudah Diingatkan';
+        }
+      }
+    }
+
+    function applyFilter(mode) {
+      var rows = tbody.querySelectorAll('[data-wa-row]');
+      for (var i = 0; i < rows.length; i++) {
+        var r = rows[i];
+        var isReminded = r.getAttribute('data-reminded') === '1';
+        var show =
+          mode === 'all' ||
+          (mode === 'reminded' && isReminded) ||
+          (mode === 'unreminded' && !isReminded);
+        r.style.display = show ? '' : 'none';
+      }
+
+      for (var j = 0; j < filterBtns.length; j++) {
+        var btn = filterBtns[j];
+        var active = btn.getAttribute('data-wa-filter') === mode;
+        btn.classList.toggle('bg-brand-pine', active);
+        btn.classList.toggle('text-white', active);
+        btn.classList.toggle('border-brand-pine', active);
+        btn.classList.toggle('bg-white', !active);
+        btn.classList.toggle('text-brand-pine', !active);
+        btn.classList.toggle('border-brand-stone', !active);
+      }
+    }
+
+    for (var b = 0; b < filterBtns.length; b++) {
+      filterBtns[b].addEventListener('click', function () {
+        applyFilter(this.getAttribute('data-wa-filter') || 'all');
+      });
+    }
+
+    // Sync multi-recipient select dropdown to Send & Copy controls
+    var selects = tbody.querySelectorAll('[data-wa-recipient-select]');
+    for (var s = 0; s < selects.length; s++) {
+      selects[s].addEventListener('change', function () {
+        var row = this.closest('[data-wa-row]');
+        var opt = this.options[this.selectedIndex];
+        if (!row || !opt) return;
+        var link = row.querySelector('[data-wa-send-link]');
+        var copyBtn = row.querySelector('[data-wa-copy-btn]');
+        if (link) {
+          link.setAttribute('href', opt.getAttribute('data-url') || '#');
+          link.setAttribute('data-user-id', opt.getAttribute('data-user-id') || '');
+          link.setAttribute('data-name', opt.getAttribute('data-name') || '');
+          link.setAttribute('data-phone', opt.getAttribute('data-phone') || '');
+          link.setAttribute('data-msg', opt.getAttribute('data-msg') || '');
+        }
+        if (copyBtn) {
+          copyBtn.setAttribute('data-msg', opt.getAttribute('data-msg') || '');
+        }
+      });
+    }
+
+    function logReminderAndMarkRow(link) {
+      var row = link.closest('[data-wa-row]');
+      var payload = {
+        billing_item_id: link.getAttribute('data-bill-id') || '',
+        house_id: link.getAttribute('data-house-id') || '',
+        recipient_user_id: link.getAttribute('data-user-id') || '',
+        recipient_name: link.getAttribute('data-name') || '',
+        recipient_phone: link.getAttribute('data-phone') || '',
+        message_preview: link.getAttribute('data-msg') || '',
+      };
+
+      fetch('/api/admin/billing-reminders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        keepalive: true,
+      })
+        .then(function (res) {
+          return res.json();
+        })
+        .then(function (data) {
+          if (!row) return;
+          row.setAttribute('data-reminded', '1');
+          var statusBox = row.querySelector('[data-wa-status-box]');
+          if (statusBox) {
+            var timeLabel = (data && data.sentAtFormatted) || 'Baru saja';
+            var byLabel = (data && data.sentByName) || 'Admin';
+            statusBox.textContent = '';
+            var wrap = document.createElement('div');
+            var badge = document.createElement('span');
+            badge.className = 'inline-flex items-center px-2 py-0.5 rounded-control font-bold bg-brand-cream text-brand-ink border border-brand-forest';
+            badge.textContent = 'Sudah Diingatkan';
+            var meta = document.createElement('p');
+            meta.className = 'text-[11px] text-brand-muted mt-1';
+            meta.textContent = timeLabel + ' oleh ' + byLabel;
+            wrap.appendChild(badge);
+            wrap.appendChild(meta);
+            statusBox.appendChild(wrap);
+          }
+          link.textContent = 'Kirim Ulang WA';
+          link.classList.remove('bg-brand-forest', 'text-white', 'hover:bg-brand-ink');
+          link.classList.add('border', 'border-brand-forest', 'bg-white', 'text-brand-ink', 'hover:bg-brand-cream');
+          updateCounters();
+        })
+        .catch(function () {});
+    }
+
+    // Intercept click on Kirim WA links (with 24h anti-dobel confirmation if already reminded)
+    tbody.addEventListener('click', function (event) {
+      var target = event.target;
+      if (!target || typeof target.closest !== 'function') return;
+
+      var sendLink = target.closest('[data-wa-send-link]');
+      if (sendLink) {
+        var row = sendLink.closest('[data-wa-row]');
+        if (row && row.getAttribute('data-reminded') === '1') {
+          var ok = window.confirm('Unit ini sudah diingatkan dalam 24 jam terakhir. Tetap kirim pengingat ulang via WhatsApp?');
+          if (!ok) {
+            event.preventDefault();
+            return;
+          }
+        }
+        logReminderAndMarkRow(sendLink);
+        return;
+      }
+
+      var copyBtn = target.closest('[data-wa-copy-btn]');
+      if (copyBtn) {
+        var msg = copyBtn.getAttribute('data-msg') || '';
+        if (!msg) return;
+        var origText = copyBtn.textContent;
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          navigator.clipboard.writeText(msg).then(function () {
+            copyBtn.textContent = 'Tersalin!';
+            setTimeout(function () {
+              copyBtn.textContent = origText;
+            }, 1800);
+          });
+        }
+      }
+    });
+
+    // Quick queue button: open next unreminded house with valid phone & log automatically
+    if (quickNextBtn) {
+      quickNextBtn.addEventListener('click', function () {
+        var nextRow = tbody.querySelector('[data-wa-row][data-reminded="0"][data-has-phone="1"]');
+        if (!nextRow) return;
+        var link = nextRow.querySelector('[data-wa-send-link]');
+        if (!link) return;
+        var url = link.getAttribute('href');
+        if (!url) return;
+        logReminderAndMarkRow(link);
+        window.open(url, '_blank', 'noopener,noreferrer');
+      });
+    }
+
+    // Default to showing all if all are already reminded, otherwise unreminded first
+    var hasUnreminded = !!tbody.querySelector('[data-wa-row][data-reminded="0"]');
+    applyFilter(hasUnreminded ? 'unreminded' : 'all');
+    updateCounters();
+  })();
+</script>
