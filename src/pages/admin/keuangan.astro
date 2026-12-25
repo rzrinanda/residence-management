@@ -395,7 +395,7 @@ const todayIso = new Date().toISOString().slice(0, 10);
                   });
                   return (
                     <tr>
-                      <th scope="row" class="font-bold text-brand-pine whitespace-nowrap">
+                      <th scope="row" class="font-bold text-brand-pine sm:whitespace-nowrap">
                         {item.houses?.display_label ?? '-'}
                       </th>
                       <td data-label="Kepala Keluarga">
@@ -436,10 +436,10 @@ const todayIso = new Date().toISOString().slice(0, 10);
         </h2>
         <form action="/api/admin/expenses" method="POST" enctype="multipart/form-data" class="mt-4 space-y-3.5">
           <input type="hidden" name="action" value="add" />
-          <div class="grid grid-cols-2 gap-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label for="exp-date" class="block text-xs font-bold text-brand-pine mb-1">Tanggal</label>
-              <input id="exp-date" name="expense_date" type="text" value={todayIso} required class="w-full" />
+              <input id="exp-date" name="expense_date" type="date" value={todayIso} required class="w-full" />
             </div>
             <div>
               <label for="exp-cat" class="block text-xs font-bold text-brand-pine mb-1">Kategori</label>

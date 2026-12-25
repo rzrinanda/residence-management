@@ -281,9 +281,8 @@ const periodLabel = formatBillingPeriod(year, month);
               <input
                 id="gen-due"
                 name="due_date"
-                type="text"
+                type="date"
                 value={`${year}-${String(month).padStart(2, '0')}-20`}
-                placeholder="YYYY-MM-DD"
                 class="w-full"
               />
             </div>
@@ -468,7 +467,7 @@ const periodLabel = formatBillingPeriod(year, month);
                   const confirmedPay = (b.payments ?? []).find((p) => p.status === 'confirmed');
                   return (
                     <tr>
-                      <th scope="row" class="font-bold text-brand-pine whitespace-nowrap">
+                      <th scope="row" class="font-bold text-brand-pine sm:whitespace-nowrap">
                         {b.houses?.display_label ?? '-'}
                       </th>
                       <td data-label="Rincian">
@@ -476,7 +475,7 @@ const periodLabel = formatBillingPeriod(year, month);
                           Air {formatRupiah(b.air_amount)} &middot; Sampah {formatRupiah(b.sampah_amount)} &middot; Keamanan {formatRupiah(b.keamanan_amount)}
                         </span>
                       </td>
-                      <td data-label="Total" class="font-bold text-brand-pine whitespace-nowrap">
+                      <td data-label="Total" class="font-bold text-brand-pine sm:whitespace-nowrap">
                         {formatRupiah(b.total_amount)}
                       </td>
                       <td data-label="Status">
@@ -503,7 +502,7 @@ const periodLabel = formatBillingPeriod(year, month);
                         {confirmedPay ? (
                           <a
                             href={`/kuitansi/${confirmedPay.id}`}
-                            class="inline-flex items-center min-h-[38px] px-2.5 py-1 rounded-control border border-brand-forest bg-brand-cream text-brand-ink text-xs font-bold"
+                            class="inline-flex items-center min-h-[44px] px-3 py-1.5 rounded-control border border-brand-forest bg-brand-cream text-brand-ink text-xs font-bold"
                           >
                             {confirmedPay.receipt_number ?? 'E-Kuitansi'}
                           </a>
@@ -527,6 +526,7 @@ const periodLabel = formatBillingPeriod(year, month);
     id="proof-dialog"
     {...({ closedby: 'any' } as Record<string, string>)}
     aria-labelledby="proof-dialog-title"
+    aria-describedby="proof-dialog-meta"
     class="p-0 m-auto w-[calc(100%-2rem)] max-w-lg rounded-card border border-brand-stone bg-white shadow-2xl"
   >
     <div class="p-4 sm:p-5 space-y-3">
@@ -537,18 +537,29 @@ const periodLabel = formatBillingPeriod(year, month);
           </h2>
           <p id="proof-dialog-meta" class="text-xs text-brand-muted mt-0.5"></p>
         </div>
-        <form method="dialog" class="shrink-0">
-          <button
-            type="submit"
-            class="inline-flex items-center justify-center min-h-[44px] px-3.5 py-1.5 rounded-control border border-brand-stone bg-brand-cream text-xs font-bold text-brand-pine hover:border-brand-forest"
+        <div class="flex items-center gap-2 shrink-0">
+          <a
+            id="proof-dialog-full"
+            href="#"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="hidden inline-flex items-center justify-center min-h-[44px] px-3 py-1.5 rounded-control border border-brand-stone bg-white text-xs font-bold text-brand-ink hover:border-brand-forest"
           >
-            Tutup
-          </button>
-        </form>
+            Buka Penuh
+          </a>
+          <form method="dialog" class="shrink-0">
+            <button
+              type="submit"
+              class="inline-flex items-center justify-center min-h-[44px] px-3.5 py-1.5 rounded-control border border-brand-stone bg-brand-cream text-xs font-bold text-brand-pine hover:border-brand-forest"
+            >
+              Tutup
+            </button>
+          </form>
+        </div>
       </div>
 
       <div class="relative rounded-control bg-brand-cream/80 border border-brand-stone/50 min-h-[220px] flex items-center justify-center overflow-hidden">
-        <p id="proof-dialog-status" class="text-xs font-semibold text-brand-muted px-4 py-8 text-center">
+        <p id="proof-dialog-status" role="status" aria-live="polite" class="text-xs font-semibold text-brand-muted px-4 py-8 text-center">
           Memuat bukti transfer...
         </p>
         <img
@@ -571,7 +582,14 @@ const periodLabel = formatBillingPeriod(year, month);
       var metaEl = document.getElementById('proof-dialog-meta');
       var statusEl = document.getElementById('proof-dialog-status');
       var imgEl = document.getElementById('proof-dialog-img');
+      var fullLinkEl = document.getElementById('proof-dialog-full');
       if (!dialog || !imgEl || !statusEl) return;
+
+      var showLoadedImage = function () {
+        if (!imgEl.getAttribute('src')) return;
+        statusEl.classList.add('hidden');
+        imgEl.classList.remove('hidden');
+      };
 
       var triggers = document.querySelectorAll('[data-proof-trigger]');
       for (var i = 0; i < triggers.length; i++) {
@@ -588,19 +606,22 @@ const periodLabel = formatBillingPeriod(year, month);
 
           if (titleEl) titleEl.textContent = title;
           if (metaEl) metaEl.textContent = meta;
+          if (fullLinkEl) {
+            fullLinkEl.href = url;
+            fullLinkEl.classList.remove('hidden');
+          }
           statusEl.textContent = 'Memuat bukti transfer...';
           statusEl.classList.remove('hidden');
           imgEl.classList.add('hidden');
           imgEl.src = url;
           dialog.showModal();
+          if (imgEl.complete && imgEl.naturalWidth > 0) {
+            showLoadedImage();
+          }
         });
       }
 
-      imgEl.addEventListener('load', function () {
-        if (!imgEl.getAttribute('src')) return;
-        statusEl.classList.add('hidden');
-        imgEl.classList.remove('hidden');
-      });
+      imgEl.addEventListener('load', showLoadedImage);
 
       imgEl.addEventListener('error', function () {
         if (!imgEl.getAttribute('src')) return;

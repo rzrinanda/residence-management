@@ -130,7 +130,7 @@ const filteredResidents = enrichedResidents.filter((r) => {
         <a
           href="/admin/warga"
           class:list={[
-            'inline-flex items-center min-h-[40px] px-3 py-1 rounded-control text-xs font-bold border',
+            'inline-flex items-center min-h-[44px] px-3 py-1.5 rounded-control text-xs font-bold border',
             completenessFilter === 'all'
               ? 'bg-brand-pine text-white border-brand-pine'
               : 'bg-white text-brand-pine border-brand-stone',
@@ -141,7 +141,7 @@ const filteredResidents = enrichedResidents.filter((r) => {
         <a
           href="/admin/warga?kelengkapan=incomplete"
           class:list={[
-            'inline-flex items-center min-h-[40px] px-3 py-1 rounded-control text-xs font-bold border',
+            'inline-flex items-center min-h-[44px] px-3 py-1.5 rounded-control text-xs font-bold border',
             completenessFilter === 'incomplete'
               ? 'bg-brand-terracotta text-white border-brand-terracotta'
               : 'bg-white text-brand-terracotta border-brand-stone',
@@ -152,7 +152,7 @@ const filteredResidents = enrichedResidents.filter((r) => {
         <a
           href="/admin/warga?kelengkapan=complete"
           class:list={[
-            'inline-flex items-center min-h-[40px] px-3 py-1 rounded-control text-xs font-bold border',
+            'inline-flex items-center min-h-[44px] px-3 py-1.5 rounded-control text-xs font-bold border',
             completenessFilter === 'complete'
               ? 'bg-brand-forest text-white border-brand-forest'
               : 'bg-white text-brand-forest border-brand-stone',
@@ -230,7 +230,7 @@ const filteredResidents = enrichedResidents.filter((r) => {
                 const houseAccounts = Array.from(accountMap.values());
                 return (
                   <tr>
-                    <th scope="row" class="whitespace-nowrap">
+                    <th scope="row" class="sm:whitespace-nowrap">
                       <span class="block font-extrabold text-brand-pine">{item.display_label}</span>
                       <span class="block text-xs text-brand-muted">
                         {OCCUPANCY_LABELS[item.occupancy_type] ?? item.occupancy_type} &middot; {activeMembers} penghuni lain
@@ -245,7 +245,7 @@ const filteredResidents = enrichedResidents.filter((r) => {
                       </div>
                     </td>
                     <td data-label="Kelengkapan">
-                      <div class="min-w-[160px] space-y-1">
+                      <div class="min-w-0 sm:min-w-[160px] flex-1 sm:flex-none space-y-1">
                         <div class="flex items-center justify-between gap-2 text-xs font-bold">
                           <span class={completeness.isComplete ? 'text-brand-forest' : 'text-brand-terracotta'}>
                             {completeness.percentage}% ({completeness.completedCount}/{completeness.totalCount})
@@ -280,7 +280,7 @@ const filteredResidents = enrichedResidents.filter((r) => {
                                 href={`/api/documents/${doc.id}`}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                class="inline-flex items-center min-h-[38px] px-2.5 py-1 rounded-control border border-brand-forest bg-brand-cream text-brand-ink text-xs font-bold"
+                                class="inline-flex items-center min-h-[44px] px-3 py-1.5 rounded-control border border-brand-forest bg-brand-cream text-brand-ink text-xs font-bold"
                               >
                                 Lihat {label}
                               </a>
@@ -293,7 +293,7 @@ const filteredResidents = enrichedResidents.filter((r) => {
                                     type="submit"
                                     name="decision"
                                     value="verified"
-                                    class="min-h-[38px] px-2.5 py-1 rounded-control bg-brand-forest text-white text-xs font-bold"
+                                    class="min-h-[44px] px-3 py-1.5 rounded-control bg-brand-forest text-white text-xs font-bold"
                                   >
                                     Verifikasi
                                   </button>
@@ -301,7 +301,7 @@ const filteredResidents = enrichedResidents.filter((r) => {
                                     type="submit"
                                     name="decision"
                                     value="rejected"
-                                    class="min-h-[38px] px-2.5 py-1 rounded-control border border-brand-alert bg-white text-brand-alert text-xs font-bold"
+                                    class="min-h-[44px] px-3 py-1.5 rounded-control border border-brand-alert bg-white text-brand-alert text-xs font-bold"
                                   >
                                     Tolak
                                   </button>
@@ -316,8 +316,8 @@ const filteredResidents = enrichedResidents.filter((r) => {
                     </td>
                     <td data-label="Akses Akun" class="cell-actions">
                       {houseAccounts.length > 0 ? (
-                        <details class="max-w-[260px]">
-                          <summary class="inline-flex items-center justify-center min-h-[40px] px-3 py-1.5 rounded-control border border-brand-terracotta bg-white text-brand-terracotta text-xs font-bold hover:bg-amber-50">
+                        <details class="w-full sm:max-w-[260px]">
+                          <summary class="inline-flex items-center justify-center min-h-[44px] px-3 py-1.5 rounded-control border border-brand-terracotta bg-white text-brand-terracotta text-xs font-bold hover:bg-amber-50">
                             Reset Password
                           </summary>
                           <form
@@ -346,7 +346,7 @@ const filteredResidents = enrichedResidents.filter((r) => {
                                   id={`reset-user-${item.id}`}
                                   name="user_id"
                                   required
-                                  class="w-full text-xs !min-h-[40px] !py-1.5"
+                                  class="w-full text-xs !min-h-[44px] !py-1.5"
                                 >
                                   {houseAccounts.map((acc) => (
                                     <option value={acc.id}>
@@ -373,14 +373,14 @@ const filteredResidents = enrichedResidents.filter((r) => {
                                 spellcheck="false"
                                 required
                                 placeholder={adminUsername}
-                                class="w-full text-xs !min-h-[40px] !py-1.5"
+                                class="w-full text-xs !min-h-[44px] !py-1.5"
                               />
                             </div>
 
                             <button
                               type="submit"
                               data-loading-text="Mereset..."
-                              class="w-full min-h-[40px] px-3 py-1.5 rounded-control bg-brand-terracotta text-white text-xs font-bold hover:opacity-95"
+                              class="w-full min-h-[44px] px-3 py-1.5 rounded-control bg-brand-terracotta text-white text-xs font-bold hover:opacity-95"
                             >
                               Konfirmasi Reset Password
                             </button>

@@ -166,7 +166,7 @@ const dateFmt = new Intl.DateTimeFormat('id-ID', {
               <tbody>
                 {logs.map((row) => (
                   <tr>
-                    <th scope="row" class="text-xs font-bold text-brand-pine whitespace-nowrap">
+                    <th scope="row" class="text-xs font-bold text-brand-pine sm:whitespace-nowrap">
                       {dateFmt.format(new Date(row.created_at))}
                     </th>
                     <td data-label="Kategori">

@@ -10,6 +10,7 @@
       "Helvetica Neue", Arial, sans-serif;
     line-height: 1.5;
     -webkit-text-size-adjust: 100%;
+    overflow-x: clip;
   }
 
   body {
@@ -17,6 +18,32 @@
     min-height: 100%;
     background-color: #fcfcf3;
     color: #14341b;
+    overflow-x: clip;
+  }
+
+  /* Prevent unbroken strings, NIKs, or URLs from crashing narrow 6.1-inch screens */
+  h1,
+  h2,
+  h3,
+  h4,
+  p,
+  dd,
+  li,
+  td,
+  th {
+    overflow-wrap: break-word;
+    word-wrap: break-word;
+  }
+
+  /* Eliminate 300ms tap delay and provide subtle touch highlight on mobile */
+  a,
+  button,
+  summary,
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: rgba(46, 118, 53, 0.14);
   }
 
   /* Accessible pointer affordance for all enabled controls (R-39) */
@@ -39,13 +66,19 @@
     cursor: not-allowed;
   }
 
-  /* High-contrast visible keyboard focus ring (R-32) */
+  /* High-contrast visible keyboard focus ring (R-32) + WCAG 2.4.11 sticky/keyboard clearance */
   :focus-visible {
     outline: 3px solid #af3c08;
     outline-offset: 2px;
   }
 
-  /* Prevent iOS Safari zoom on input focus and ensure comfortable 48px touch targets */
+  :focus,
+  :target {
+    scroll-margin-top: 76px;
+    scroll-margin-bottom: 96px;
+  }
+
+  /* Prevent iOS Safari zoom on input focus, prevent date/file overflow, ensure 48px touch targets */
   input[type="text"],
   input[type="password"],
   input[type="search"],
@@ -58,6 +91,8 @@
     font: inherit;
     font-size: max(1rem, 1em);
     min-height: 48px;
+    max-width: 100%;
+    min-width: 0;
     color: #14341b;
     background-color: #ffffff;
     border: 1.5px solid #6b7f6e;
@@ -65,6 +100,13 @@
     padding: 0.625rem 0.875rem;
     box-sizing: border-box;
     accent-color: #2e7635;
+  }
+
+  input[type="file"] {
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   select {
@@ -105,13 +147,16 @@
     }
   }
 
+  body:has(dialog:modal) {
+    overflow: hidden;
+  }
+
   dialog:modal {
     overscroll-behavior: contain;
   }
 
   dialog::backdrop {
     background-color: rgba(20, 52, 27, 0.72);
-    overflow: hidden;
     overscroll-behavior: contain;
   }
 }
@@ -152,9 +197,19 @@
   margin-top: 0.375rem;
 }
 
-/* Mobile bottom navigation safe-area clearance so fixed bar never covers content */
+/* Mobile bottom navigation safe-area clearance and smooth touch scroll */
 .has-bottom-nav {
-  padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+.mobile-nav-scroll {
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.mobile-nav-scroll::-webkit-scrollbar {
+  display: none;
 }
 
 @media (min-width: 768px) {
@@ -238,11 +293,18 @@
 
   .gvub-table tbody td {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
-    gap: 0.75rem;
-    padding: 0.4rem 0;
+    gap: 0.5rem 0.75rem;
+    padding: 0.45rem 0;
     border-bottom: 0;
+    min-width: 0;
+  }
+
+  .gvub-table tbody td > * {
+    min-width: 0;
+    max-width: 100%;
   }
 
   .gvub-table tbody td::before {

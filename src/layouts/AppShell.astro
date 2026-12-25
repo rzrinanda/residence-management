@@ -180,7 +180,7 @@ function isActive(href: string): boolean {
       class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-brand-stone/70 px-2 pt-1.5 pb-[calc(0.45rem+env(safe-area-inset-bottom,0px))]"
       aria-label="Navigasi bawah"
     >
-      <ul class="flex items-center justify-between gap-1 overflow-x-auto">
+      <ul class="mobile-nav-scroll flex items-center justify-between gap-1 overflow-x-auto">
         {
           navItems.map((item) => {
             const active = isActive(item.href);

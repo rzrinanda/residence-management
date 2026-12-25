@@ -152,14 +152,14 @@ const docSlots: Array<{ type: 'ktp' | 'kk' | 'photo'; title: string; hint: strin
         </h2>
 
         <form action="/api/profile" method="POST" class="mt-4 space-y-4">
-          <div class="grid grid-cols-2 gap-3 text-sm bg-brand-cream/70 border border-brand-stone/50 rounded-control p-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm bg-brand-cream/70 border border-brand-stone/50 rounded-control p-3">
             <div>
               <span class="block text-xs text-brand-muted">Unit Rumah</span>
               <span class="font-bold text-brand-pine">{session.house?.display_label ?? '-'}</span>
             </div>
             <div>
               <span class="block text-xs text-brand-muted">Nomor KTP</span>
-              <span class="font-bold text-brand-pine">{session.profile.nik ?? '-'}</span>
+              <span class="font-bold text-brand-pine break-all">{session.profile.nik ?? '-'}</span>
             </div>
           </div>
 
@@ -481,7 +481,7 @@ const docSlots: Array<{ type: 'ktp' | 'kk' | 'photo'; title: string; hint: strin
                                     <input type="hidden" name="member_id" value={m.id} />
                                     <button
                                       type="submit"
-                                      class="min-h-[38px] px-2.5 py-1 rounded-control bg-brand-forest text-white text-xs font-bold hover:bg-brand-ink"
+                                      class="min-h-[44px] px-3 py-1.5 rounded-control bg-brand-forest text-white text-xs font-bold hover:bg-brand-ink"
                                     >
                                       Jadikan User Login
                                     </button>
@@ -505,11 +505,11 @@ const docSlots: Array<{ type: 'ktp' | 'kk' | 'photo'; title: string; hint: strin
                                   pattern="[0-9]{16}"
                                   maxlength="16"
                                   placeholder="Isi 16 digit NIK"
-                                  class="w-36 text-xs min-h-[38px] py-1 px-2"
+                                  class="w-full sm:w-44 text-xs !min-h-[44px] !py-1.5 px-2.5"
                                 />
                                 <button
                                   type="submit"
-                                  class="min-h-[38px] px-2.5 py-1 rounded-control border border-brand-forest bg-brand-cream text-brand-ink text-xs font-bold"
+                                  class="min-h-[44px] px-3 py-1.5 rounded-control border border-brand-forest bg-brand-cream text-brand-ink text-xs font-bold"
                                 >
                                   Simpan NIK
                                 </button>
