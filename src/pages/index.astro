@@ -29,18 +29,43 @@ interface AnnouncementItem {
   created_at: string;
 }
 
+interface CommitteeProfile {
+  period_label: string;
+  vision: string;
+  mission: string;
+  about: string;
+  contact_info: string;
+  banner_image_url: string | null;
+}
+
+interface CommitteeMemberRow {
+  id: string;
+  position_title: string;
+  bio: string;
+  profiles: { full_name: string; phone: string } | null;
+}
+
 let pendingRegCount = 0;
 let pendingStatusReq: { id: string; target_status: string; reason: string; created_at: string } | null = null;
 let houseSummary = { total: 0, active: 0, inactive: 0 };
 let announcements: AnnouncementItem[] = [];
 let emergencyContacts: EmergencyContact[] = [];
+let committee: CommitteeProfile = {
+  period_label: 'Periode 2026 - 2029',
+  vision: '',
+  mission: '',
+  about: '',
+  contact_info: '',
+  banner_image_url: null,
+};
+let committeeMembers: CommitteeMemberRow[] = [];
 let arrearsMode: 'private_only' | 'all_residents' = 'private_only';
 let ownUnpaidBills: Array<{ billing_year: number; billing_month: number; total_amount: number }> = [];
 let publicArrearsUnits: Array<{ displayLabel: string; count: number; total: number }> = [];
 let residentCompleteness: ProfileCompletenessResult | null = null;
 
 if (supabase) {
-  const [annRes, settingsRes] = await Promise.all([
+  const [annRes, settingsRes, commProfRes, commMemRes] = await Promise.all([
     supabase
       .from('announcements')
       .select('id, title, body, category, image_url, video_url, is_pinned, created_at')
@@ -53,6 +78,16 @@ if (supabase) {
       .select('emergency_contacts, arrears_visibility_mode')
       .eq('id', 1)
       .maybeSingle(),
+    supabase
+      .from('committee_profile')
+      .select('period_label, vision, mission, about, contact_info, banner_image_url')
+      .eq('id', 1)
+      .maybeSingle(),
+    supabase
+      .from('committee_members')
+      .select('id, position_title, bio, profiles:profile_id(full_name, phone)')
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: true }),
   ]);
 
   if (annRes.data) {
@@ -63,6 +98,12 @@ if (supabase) {
   }
   if (settingsRes.data?.arrears_visibility_mode === 'all_residents') {
     arrearsMode = 'all_residents';
+  }
+  if (commProfRes.data) {
+    committee = commProfRes.data as CommitteeProfile;
+  }
+  if (commMemRes.data) {
+    committeeMembers = commMemRes.data as unknown as CommitteeMemberRow[];
   }
 
   // Load arrears info according to Admin privacy setting (never exposing inactive vacant houses or neighbor PII)
@@ -152,6 +193,11 @@ const dateFmt = new Intl.DateTimeFormat('id-ID', {
   dateStyle: 'medium',
   timeStyle: 'short',
 });
+
+const committeeMissionLines = committee.mission
+  .split('\n')
+  .map((line) => line.trim())
+  .filter((line) => line.length > 0);
 ---
 
 <AppShell
@@ -515,7 +561,163 @@ const dateFmt = new Intl.DateTimeFormat('id-ID', {
             </section>
           )
         }
+
+        <!-- Compact Committee Info Trigger (opens light-dismiss popup without taking space) -->
+        <section class="bg-white border border-brand-stone/70 rounded-card p-4 flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <h2 class="text-sm font-bold text-brand-pine">Info Kepengurusan</h2>
+            <p class="text-xs text-brand-muted mt-0.5 truncate">
+              {committee.period_label} &middot; {committeeMembers.length} pengurus
+            </p>
+          </div>
+          <button
+            type="button"
+            id="open-committee-btn"
+            class="shrink-0 inline-flex items-center justify-center min-h-[44px] px-3.5 py-2 rounded-control border border-brand-forest bg-brand-cream text-brand-ink text-xs font-bold hover:bg-brand-forest hover:text-white"
+          >
+            Lihat Info
+          </button>
+        </section>
       </div>
     </div>
   </div>
+
+  <!-- Light-dismiss popup modal for Committee Info -->
+  <dialog
+    id="committee-dialog"
+    {...({ closedby: 'any' } as Record<string, string>)}
+    aria-labelledby="committee-dialog-title"
+    class="p-0 m-auto w-[calc(100%-2rem)] max-w-2xl rounded-card border border-brand-stone bg-white shadow-2xl"
+  >
+    <div class="p-4 sm:p-6 space-y-5 max-h-[85vh] overflow-y-auto">
+      <div class="flex items-start justify-between gap-3 pb-3 border-b border-brand-stone/50">
+        <div class="min-w-0">
+          <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
+            {committee.period_label}
+          </p>
+          <h2 id="committee-dialog-title" class="text-lg sm:text-xl font-extrabold text-brand-pine mt-0.5">
+            Kepengurusan Perumahan GVUB LCS
+          </h2>
+        </div>
+        <form method="dialog" class="shrink-0">
+          <button
+            type="submit"
+            class="inline-flex items-center justify-center min-h-[44px] px-3.5 py-1.5 rounded-control border border-brand-stone bg-brand-cream text-xs font-bold text-brand-pine hover:border-brand-forest"
+          >
+            Tutup
+          </button>
+        </form>
+      </div>
+
+      {committee.banner_image_url && (
+        <img
+          src={committee.banner_image_url}
+          alt="Dokumentasi kepengurusan Perumahan GVUB LCS"
+          loading="lazy"
+          class="w-full max-h-60 object-cover rounded-control border border-brand-stone/50"
+        />
+      )}
+
+      {(committee.vision || committeeMissionLines.length > 0) && (
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {committee.vision && (
+            <div class="p-3.5 rounded-control bg-brand-cream/70 border border-brand-stone/50">
+              <h3 class="text-sm font-bold text-brand-pine">Visi</h3>
+              <p class="mt-1.5 text-xs text-brand-ink whitespace-pre-line leading-relaxed">
+                {committee.vision}
+              </p>
+            </div>
+          )}
+          {committeeMissionLines.length > 0 && (
+            <div class="p-3.5 rounded-control bg-brand-cream/70 border border-brand-stone/50">
+              <h3 class="text-sm font-bold text-brand-pine">Misi</h3>
+              <ul class="mt-1.5 space-y-1 text-xs text-brand-ink list-disc pl-4">
+                {committeeMissionLines.map((line) => (
+                  <li>{line}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+
+      <div class="space-y-2.5">
+        <h3 class="text-sm font-bold text-brand-pine">
+          Struktur Pengurus ({committeeMembers.length})
+        </h3>
+        {committeeMembers.length === 0 ? (
+          <p class="text-xs text-brand-muted">
+            Daftar pengurus belum ditambahkan oleh Admin.
+          </p>
+        ) : (
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {committeeMembers.map((member) => (
+              <div class="p-3 rounded-control bg-white border border-brand-stone/60 space-y-1">
+                <p class="text-[11px] font-bold uppercase tracking-wide text-brand-terracotta">
+                  {member.position_title}
+                </p>
+                <p class="text-sm font-extrabold text-brand-pine">
+                  {member.profiles?.full_name || 'Pengurus GVUB LCS'}
+                </p>
+                {member.bio && <p class="text-xs text-brand-muted">{member.bio}</p>}
+                {member.profiles?.phone && (
+                  <a
+                    href={`tel:${member.profiles.phone.replace(/[^0-9+]/g, '')}`}
+                    class="inline-flex items-center min-h-[44px] text-xs font-bold text-brand-ink underline underline-offset-2"
+                  >
+                    {member.profiles.phone}
+                  </a>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {(committee.about || committee.contact_info) && (
+        <div class="p-3.5 rounded-control bg-brand-cream border border-brand-stone/60 space-y-1.5 text-xs">
+          {committee.about && (
+            <p class="text-brand-ink whitespace-pre-line">{committee.about}</p>
+          )}
+          {committee.contact_info && (
+            <p class="font-bold text-brand-pine">Kontak: {committee.contact_info}</p>
+          )}
+        </div>
+      )}
+
+      <p class="text-[11px] text-brand-muted text-center">
+        Klik di luar kotak atau tekan Esc untuk menutup.
+      </p>
+    </div>
+  </dialog>
+
+  <script is:inline>
+    (function () {
+      var btn = document.getElementById('open-committee-btn');
+      var dialog = document.getElementById('committee-dialog');
+      if (!btn || !dialog) return;
+
+      btn.addEventListener('click', function () {
+        if (typeof dialog.showModal === 'function') {
+          dialog.showModal();
+        } else {
+          window.location.href = '/pengurus';
+        }
+      });
+
+      if (typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
+        dialog.addEventListener('click', function (event) {
+          if (event.target !== dialog) return;
+          var rect = dialog.getBoundingClientRect();
+          var isDialogContent =
+            rect.top <= event.clientY &&
+            event.clientY <= rect.top + rect.height &&
+            rect.left <= event.clientX &&
+            event.clientX <= rect.left + rect.width;
+          if (isDialogContent) return;
+          dialog.close();
+        });
+      }
+    })();
+  </script>
 </AppShell>
