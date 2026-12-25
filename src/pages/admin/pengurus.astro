@@ -80,6 +80,7 @@ if (supabase) {
     supabase
       .from('profiles')
       .select('id, full_name, role, username, nik')
+      .eq('role', 'user')
       .eq('is_active', true)
       .order('full_name', { ascending: true })
       .limit(300),
@@ -295,10 +296,10 @@ if (supabase) {
               Pilih User Terdaftar <span aria-hidden="true" class="text-brand-terracotta">*</span>
             </label>
             <select id="member-profile" name="profile_id" required class="w-full">
-              <option value="">-- Pilih nama user --</option>
+              <option value="">-- Pilih warga terdaftar --</option>
               {userOptions.map((u) => (
                 <option value={u.id}>
-                  {u.full_name || u.username || u.nik} ({isAdminRole(u.role) ? 'Admin' : 'Warga'})
+                  {u.full_name || u.nik}
                 </option>
               ))}
             </select>

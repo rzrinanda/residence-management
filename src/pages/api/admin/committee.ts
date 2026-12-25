@@ -71,6 +71,20 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
       return redirectPengurus({ error: 'Pilih warga terdaftar dan isi nama jabatan.' });
     }
 
+    const { data: targetResident } = await supabase
+      .from('profiles')
+      .select('id')
+      .eq('id', profile_id)
+      .eq('role', 'user')
+      .eq('is_active', true)
+      .maybeSingle();
+
+    if (!targetResident) {
+      return redirectPengurus({
+        error: 'Hanya warga terdaftar non-admin yang dapat ditambahkan ke struktur kepengurusan.',
+      });
+    }
+
     const { error } = await supabase.from('committee_members').upsert(
       {
         profile_id,
