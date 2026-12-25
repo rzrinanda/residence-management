@@ -404,8 +404,9 @@ if (supabase) {
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <form action="/api/admin/admins" method="POST" class="lg:col-span-6 space-y-3.5">
-          <input type="hidden" name="action" value="create_admin" />
+        <form id="admin-account-form" action="/api/admin/admins" method="POST" class="lg:col-span-6 space-y-3.5">
+          <input id="admin-form-action" type="hidden" name="action" value="create_admin" />
+          <input id="admin-form-id" type="hidden" name="admin_id" value="" />
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -449,7 +450,7 @@ if (supabase) {
             <div>
               <div class="flex items-center justify-between gap-2 mb-1">
                 <label for="new-admin-password" class="block text-xs font-bold text-brand-pine">
-                  Password <span aria-hidden="true" class="text-brand-terracotta">*</span>
+                  Password <span id="admin-pw-req" aria-hidden="true" class="text-brand-terracotta">*</span>
                 </label>
                 <button
                   type="button"
@@ -476,7 +477,7 @@ if (supabase) {
             <div>
               <div class="flex items-center justify-between gap-2 mb-1">
                 <label for="new-admin-confirm" class="block text-xs font-bold text-brand-pine">
-                  Ulangi Password <span aria-hidden="true" class="text-brand-terracotta">*</span>
+                  Ulangi Password <span id="admin-confirm-req" aria-hidden="true" class="text-brand-terracotta">*</span>
                 </label>
                 <button
                   type="button"
@@ -501,13 +502,28 @@ if (supabase) {
             </div>
           </div>
 
-          <button
-            type="submit"
-            data-loading-text="Membuat akun admin..."
-            class="min-h-[48px] px-5 py-2.5 rounded-control bg-brand-forest text-white font-bold text-sm hover:bg-brand-ink"
-          >
-            Tambah Akun Admin
-          </button>
+          <p id="admin-password-hint" class="hidden text-xs text-brand-muted">
+            Mode ubah data admin: kosongkan kolom password jika tidak ingin mengganti password.
+          </p>
+
+          <div class="flex flex-wrap items-center gap-2.5">
+            <button
+              id="admin-submit-btn"
+              type="submit"
+              data-loading-text="Membuat akun admin..."
+              class="min-h-[48px] px-5 py-2.5 rounded-control bg-brand-forest text-white font-bold text-sm hover:bg-brand-ink"
+            >
+              Tambah Akun Admin
+            </button>
+
+            <button
+              id="admin-cancel-edit-btn"
+              type="button"
+              class="hidden min-h-[48px] px-4 py-2.5 rounded-control border border-brand-stone bg-white text-brand-pine font-bold text-sm hover:border-brand-forest"
+            >
+              Batal Ubah
+            </button>
+          </div>
         </form>
 
         <div class="lg:col-span-6 space-y-2.5">
@@ -541,24 +557,37 @@ if (supabase) {
                     <p class="text-xs text-brand-muted mt-0.5">{acc.full_name || 'Admin GVUB LCS'}</p>
                   </div>
 
-                  {!isSelf && (
-                    <form action="/api/admin/admins" method="POST">
-                      <input type="hidden" name="action" value="toggle_active" />
-                      <input type="hidden" name="admin_id" value={acc.id} />
-                      <input type="hidden" name="next_active" value={acc.is_active ? 'false' : 'true'} />
-                      <button
-                        type="submit"
-                        class:list={[
-                          'min-h-[44px] px-3 py-1.5 rounded-control text-xs font-bold border',
-                          acc.is_active
-                            ? 'border-brand-alert bg-white text-brand-alert hover:bg-red-50'
-                            : 'border-brand-forest bg-white text-brand-ink hover:bg-brand-cream',
-                        ]}
-                      >
-                        {acc.is_active ? 'Nonaktifkan' : 'Aktifkan'}
-                      </button>
-                    </form>
-                  )}
+                  <div class="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      data-edit-admin
+                      data-admin-id={acc.id}
+                      data-admin-username={acc.username || ''}
+                      data-admin-name={acc.full_name || ''}
+                      class="min-h-[44px] px-3 py-1.5 rounded-control border border-brand-forest bg-white text-brand-ink text-xs font-bold hover:bg-brand-cream"
+                    >
+                      Ubah
+                    </button>
+
+                    {!isSelf && (
+                      <form action="/api/admin/admins" method="POST">
+                        <input type="hidden" name="action" value="toggle_active" />
+                        <input type="hidden" name="admin_id" value={acc.id} />
+                        <input type="hidden" name="next_active" value={acc.is_active ? 'false' : 'true'} />
+                        <button
+                          type="submit"
+                          class:list={[
+                            'min-h-[44px] px-3 py-1.5 rounded-control text-xs font-bold border',
+                            acc.is_active
+                              ? 'border-brand-alert bg-white text-brand-alert hover:bg-red-50'
+                              : 'border-brand-forest bg-white text-brand-ink hover:bg-brand-cream',
+                          ]}
+                        >
+                          {acc.is_active ? 'Nonaktifkan' : 'Aktifkan'}
+                        </button>
+                      </form>
+                    )}
+                  </div>
                 </div>
               );
             })
@@ -567,4 +596,71 @@ if (supabase) {
       </div>
     </section>
   </div>
+
+  <script is:inline>
+    (function () {
+      var form = document.getElementById('admin-account-form');
+      var actionInput = document.getElementById('admin-form-action');
+      var idInput = document.getElementById('admin-form-id');
+      var usernameInput = document.getElementById('new-admin-username');
+      var nameInput = document.getElementById('new-admin-name');
+      var pwInput = document.getElementById('new-admin-password');
+      var confirmInput = document.getElementById('new-admin-confirm');
+      var pwReq = document.getElementById('admin-pw-req');
+      var confirmReq = document.getElementById('admin-confirm-req');
+      var pwHint = document.getElementById('admin-password-hint');
+      var submitBtn = document.getElementById('admin-submit-btn');
+      var cancelBtn = document.getElementById('admin-cancel-edit-btn');
+      if (!form || !actionInput || !idInput || !usernameInput || !nameInput || !pwInput || !confirmInput || !submitBtn) return;
+
+      function enterCreateMode() {
+        actionInput.value = 'create_admin';
+        idInput.value = '';
+        usernameInput.value = '';
+        nameInput.value = '';
+        pwInput.value = '';
+        confirmInput.value = '';
+        pwInput.required = true;
+        confirmInput.required = true;
+        pwInput.placeholder = 'Minimal 8 karakter';
+        confirmInput.placeholder = 'Ketik ulang password';
+        if (pwReq) pwReq.classList.remove('hidden');
+        if (confirmReq) confirmReq.classList.remove('hidden');
+        if (pwHint) pwHint.classList.add('hidden');
+        submitBtn.textContent = 'Tambah Akun Admin';
+        submitBtn.setAttribute('data-loading-text', 'Membuat akun admin...');
+        if (cancelBtn) cancelBtn.classList.add('hidden');
+      }
+
+      var editBtns = document.querySelectorAll('[data-edit-admin]');
+      for (var i = 0; i < editBtns.length; i++) {
+        editBtns[i].addEventListener('click', function () {
+          actionInput.value = 'update_admin';
+          idInput.value = this.getAttribute('data-admin-id') || '';
+          usernameInput.value = this.getAttribute('data-admin-username') || '';
+          nameInput.value = this.getAttribute('data-admin-name') || '';
+          pwInput.value = '';
+          confirmInput.value = '';
+          pwInput.required = false;
+          confirmInput.required = false;
+          pwInput.placeholder = 'Kosongkan jika tetap';
+          confirmInput.placeholder = 'Kosongkan jika tetap';
+          if (pwReq) pwReq.classList.add('hidden');
+          if (confirmReq) confirmReq.classList.add('hidden');
+          if (pwHint) pwHint.classList.remove('hidden');
+          submitBtn.textContent = 'Ubah Akun Admin';
+          submitBtn.setAttribute('data-loading-text', 'Menyimpan perubahan...');
+          if (cancelBtn) cancelBtn.classList.remove('hidden');
+          if (typeof form.scrollIntoView === 'function') {
+            form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+          nameInput.focus();
+        });
+      }
+
+      if (cancelBtn) {
+        cancelBtn.addEventListener('click', enterCreateMode);
+      }
+    })();
+  </script>
 </AppShell>

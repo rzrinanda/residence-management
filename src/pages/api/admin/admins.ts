@@ -76,6 +76,114 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
     });
   }
 
+  if (action === 'update_admin') {
+    const targetId = String(form.get('admin_id') ?? '').trim();
+    const username = String(form.get('username') ?? '').trim().toLowerCase();
+    const fullName = String(form.get('full_name') ?? '').trim().slice(0, 120);
+    const password = String(form.get('password') ?? '');
+    const confirmPassword = String(form.get('confirm_password') ?? '');
+
+    if (!targetId) {
+      return redirectPengurus({ error: 'ID akun admin tidak ditemukan.' });
+    }
+    if (!isValidUsername(username)) {
+      return redirectPengurus({
+        error: 'Username admin harus 3 sampai 40 karakter (huruf kecil, angka, titik, strip, atau garis bawah).',
+      });
+    }
+    if (fullName.length < 2) {
+      return redirectPengurus({ error: 'Nama lengkap admin minimal 2 karakter.' });
+    }
+
+    const wantsPasswordUpdate = password.length > 0 || confirmPassword.length > 0;
+    if (wantsPasswordUpdate) {
+      if (password.length < 8 || password.length > 72) {
+        return redirectPengurus({ error: 'Password baru admin harus 8 sampai 72 karakter.' });
+      }
+      if (password !== confirmPassword) {
+        return redirectPengurus({
+          error: 'Konfirmasi password baru tidak sama dengan password yang dimasukkan.',
+        });
+      }
+    }
+
+    const { data: targetAdmin } = await admin
+      .from('profiles')
+      .select('id, username, full_name')
+      .eq('id', targetId)
+      .eq('role', 'admin')
+      .maybeSingle();
+
+    if (!targetAdmin) {
+      return redirectPengurus({ error: 'Akun admin yang akan diubah tidak ditemukan.' });
+    }
+
+    const usernameChanged = (targetAdmin.username ?? '').toLowerCase() !== username;
+    if (usernameChanged) {
+      const { data: duplicate } = await admin
+        .from('profiles')
+        .select('id')
+        .eq('username', username)
+        .neq('id', targetAdmin.id)
+        .maybeSingle();
+
+      if (duplicate) {
+        return redirectPengurus({
+          error: `Username "${username}" sudah digunakan oleh akun admin lain.`,
+        });
+      }
+    }
+
+    if (usernameChanged || wantsPasswordUpdate) {
+      const authUpdates: {
+        email?: string;
+        email_confirm?: boolean;
+        password?: string;
+        app_metadata?: { role: string; username: string };
+      } = {};
+
+      if (usernameChanged) {
+        authUpdates.email = adminUsernameToInternalEmail(username, internalEmailDomain);
+        authUpdates.email_confirm = true;
+        authUpdates.app_metadata = { role: 'admin', username };
+      }
+      if (wantsPasswordUpdate) {
+        authUpdates.password = password;
+      }
+
+      const { error: authUpdErr } = await admin.auth.admin.updateUserById(
+        targetAdmin.id,
+        authUpdates,
+      );
+      if (authUpdErr) {
+        return redirectPengurus({
+          error: `Gagal memperbarui data autentikasi admin: ${authUpdErr.message}`,
+        });
+      }
+    }
+
+    const { error: profUpdErr } = await admin
+      .from('profiles')
+      .update({
+        username,
+        full_name: fullName,
+      })
+      .eq('id', targetAdmin.id)
+      .eq('role', 'admin');
+
+    if (profUpdErr) {
+      return redirectPengurus({
+        error: `Gagal memperbarui profil admin: ${profUpdErr.message}`,
+      });
+    }
+
+    return redirectPengurus({
+      notice: wantsPasswordUpdate
+        ? `Data dan password akun admin "${username}" (${fullName}) berhasil diperbarui.`
+        : `Data akun admin "${username}" (${fullName}) berhasil diperbarui tanpa mengubah password.`,
+    });
+  }
+
   // Create a new Admin account with password directly assigned
   const username = String(form.get('username') ?? '').trim().toLowerCase();
   const fullName = String(form.get('full_name') ?? '').trim().slice(0, 120);
