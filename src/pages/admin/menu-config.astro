@@ -82,11 +82,31 @@ const adminMenus = TOGGLEABLE_MENUS.filter((m) => m.group === 'admin');
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div class="p-4 rounded-control bg-brand-cream/70 border border-brand-stone/60 space-y-3">
-          <div class="flex items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-xs font-bold text-brand-pine">Logo Saat Ini</span>
-            <span class="text-[11px] font-bold text-brand-muted">
-              {branding.hasCustomLogo ? 'Logo Kustom' : 'Logo Bawaan'}
-            </span>
+            <div class="flex flex-wrap items-center gap-1.5">
+              {branding.hasCustomLogo ? (
+                <>
+                  <form action="/api/admin/branding" method="POST">
+                    <input type="hidden" name="action" value="reset_logo" />
+                    <button
+                      type="submit"
+                      data-loading-text="Mengembalikan..."
+                      class="inline-flex items-center justify-center min-h-[44px] px-3 py-1.5 rounded-control border border-brand-forest bg-white text-brand-ink text-xs font-bold hover:bg-brand-forest hover:text-white"
+                    >
+                      Pakai Logo Bawaan
+                    </button>
+                  </form>
+                  <span class="inline-flex items-center px-2.5 py-1 rounded-control bg-brand-forest text-white text-[11px] font-bold">
+                    Logo Kustom Aktif
+                  </span>
+                </>
+              ) : (
+                <span class="inline-flex items-center px-2.5 py-1 rounded-control bg-brand-forest text-white text-[11px] font-bold">
+                  Logo Bawaan Aktif
+                </span>
+              )}
+            </div>
           </div>
           <div class="bg-white border border-brand-stone/50 rounded-control p-3 flex items-center justify-center min-h-[96px]">
             <img
@@ -95,25 +115,34 @@ const adminMenus = TOGGLEABLE_MENUS.filter((m) => m.group === 'admin');
               class="max-h-20 max-w-full object-contain"
             />
           </div>
-          {branding.hasCustomLogo && (
-            <form action="/api/admin/branding" method="POST">
-              <input type="hidden" name="action" value="reset_logo" />
-              <button
-                type="submit"
-                class="min-h-[44px] px-3.5 py-1.5 rounded-control border border-brand-stone bg-white text-xs font-bold text-brand-muted hover:border-brand-alert hover:text-brand-alert"
-              >
-                Reset Logo ke Bawaan
-              </button>
-            </form>
-          )}
         </div>
 
         <div class="p-4 rounded-control bg-brand-cream/70 border border-brand-stone/60 space-y-3">
-          <div class="flex items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-xs font-bold text-brand-pine">Background Login Saat Ini</span>
-            <span class="text-[11px] font-bold text-brand-muted">
-              {branding.loginBgUrl ? 'Gambar Kustom' : 'Warna Bawaan'}
-            </span>
+            <div class="flex flex-wrap items-center gap-1.5">
+              {branding.loginBgUrl ? (
+                <>
+                  <form action="/api/admin/branding" method="POST">
+                    <input type="hidden" name="action" value="reset_login_bg" />
+                    <button
+                      type="submit"
+                      data-loading-text="Mengembalikan..."
+                      class="inline-flex items-center justify-center min-h-[44px] px-3 py-1.5 rounded-control border border-brand-forest bg-white text-brand-ink text-xs font-bold hover:bg-brand-forest hover:text-white"
+                    >
+                      Pakai Warna Bawaan
+                    </button>
+                  </form>
+                  <span class="inline-flex items-center px-2.5 py-1 rounded-control bg-brand-forest text-white text-[11px] font-bold">
+                    Gambar Kustom Aktif
+                  </span>
+                </>
+              ) : (
+                <span class="inline-flex items-center px-2.5 py-1 rounded-control bg-brand-forest text-white text-[11px] font-bold">
+                  Warna Bawaan Aktif
+                </span>
+              )}
+            </div>
           </div>
           <div class="bg-brand-cream border border-brand-stone/50 rounded-control overflow-hidden flex items-center justify-center min-h-[96px]">
             {branding.loginBgUrl ? (
@@ -128,17 +157,6 @@ const adminMenus = TOGGLEABLE_MENUS.filter((m) => m.group === 'admin');
               </span>
             )}
           </div>
-          {branding.loginBgUrl && (
-            <form action="/api/admin/branding" method="POST">
-              <input type="hidden" name="action" value="reset_login_bg" />
-              <button
-                type="submit"
-                class="min-h-[44px] px-3.5 py-1.5 rounded-control border border-brand-stone bg-white text-xs font-bold text-brand-muted hover:border-brand-alert hover:text-brand-alert"
-              >
-                Hapus Background Login
-              </button>
-            </form>
-          )}
         </div>
       </div>
 
