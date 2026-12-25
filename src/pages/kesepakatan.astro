@@ -18,6 +18,8 @@ interface TaskItem {
   description: string;
   category: TaskCategory;
   due_date: string | null;
+  image_url: string | null;
+  video_url: string | null;
   status: 'open' | 'closed';
   created_at: string;
 }
@@ -36,7 +38,7 @@ if (supabase) {
   const [tasksRes, respRes] = await Promise.all([
     supabase
       .from('tasks')
-      .select('id, title, description, category, due_date, status, created_at')
+      .select('id, title, description, category, due_date, image_url, video_url, status, created_at')
       .order('status', { ascending: false })
       .order('created_at', { ascending: false })
       .limit(50),
@@ -62,7 +64,7 @@ const openUnansweredCount = tasks.filter(
 ---
 
 <AppShell
-  title="Persetujuan Kesepakatan Warga"
+  title="Kesepakatan Warga"
   currentPath="/kesepakatan"
   profile={session.profile}
   house={session.house}
@@ -73,7 +75,7 @@ const openUnansweredCount = tasks.filter(
         Musyawarah Digital GVUB LCS
       </p>
       <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
-        Persetujuan Kesepakatan Warga
+        Kesepakatan Warga
       </h1>
       <p class="text-sm text-brand-muted mt-1">
         Setiap unit rumah memiliki 1 suara untuk menyatakan Setuju atau Tolak pada setiap usulan pengurus.
@@ -156,6 +158,25 @@ const openUnansweredCount = tasks.filter(
                 <p class="text-sm text-brand-pine whitespace-pre-line leading-relaxed">
                   {task.description}
                 </p>
+
+                {task.image_url && (
+                  <img
+                    src={task.image_url}
+                    alt={`Lampiran gambar untuk ${task.title}`}
+                    loading="lazy"
+                    class="w-full max-h-80 object-cover rounded-control border border-brand-stone/50"
+                  />
+                )}
+
+                {task.video_url && (
+                  <video
+                    src={task.video_url}
+                    controls
+                    preload="metadata"
+                    playsinline
+                    class="w-full max-h-96 rounded-control border border-brand-stone/50 bg-black"
+                  ></video>
+                )}
 
                 {resp?.note && (
                   <p class="text-xs text-brand-muted bg-brand-cream/70 rounded-control px-3 py-2 border border-brand-stone/50">

@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { isSameOriginPost } from '../../../lib/domain';
+import { uploadPublicMediaImage, uploadPublicMediaVideo } from '../../../lib/media';
 import { createSupabaseServerClient } from '../../../lib/supabase';
 
 const VALID_CATEGORIES = new Set(['kesepakatan', 'aturan', 'kegiatan', 'anggaran']);
@@ -43,21 +44,43 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
       });
     }
 
+    let imageUrl: string | null = null;
+    const imageFile = form.get('image_file');
+    if (imageFile instanceof File && imageFile.size > 0) {
+      const uploadedImg = await uploadPublicMediaImage(supabase, imageFile, 'tasks');
+      if (uploadedImg.error) {
+        return redirectAdminTasks({ error: uploadedImg.error });
+      }
+      imageUrl = uploadedImg.url;
+    }
+
+    let videoUrl: string | null = null;
+    const videoFile = form.get('video_file');
+    if (videoFile instanceof File && videoFile.size > 0) {
+      const uploadedVid = await uploadPublicMediaVideo(supabase, videoFile, 'tasks');
+      if (uploadedVid.error) {
+        return redirectAdminTasks({ error: uploadedVid.error });
+      }
+      videoUrl = uploadedVid.url;
+    }
+
     const { error } = await supabase.from('tasks').insert({
       title,
       description,
       category,
       due_date: dueDate,
+      image_url: imageUrl,
+      video_url: videoUrl,
       status: 'open',
       created_by: profile.id,
     });
 
     if (error) {
-      return redirectAdminTasks({ error: `Gagal membuat task kesepakatan: ${error.message}` });
+      return redirectAdminTasks({ error: `Gagal membuat kesepakatan: ${error.message}` });
     }
 
     return redirectAdminTasks({
-      notice: `Task persetujuan "${title}" berhasil dipublikasikan ke seluruh warga.`,
+      notice: `Kesepakatan "${title}" berhasil dipublikasikan ke seluruh warga.`,
     });
   }
 

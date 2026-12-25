@@ -7,6 +7,7 @@ interface NavItem {
   label: string;
   shortLabel: string;
   badgeCount?: number;
+  badgeLabel?: string;
 }
 
 interface Props {
@@ -31,6 +32,7 @@ const navItems: NavItem[] = isAdmin
         label: 'Persetujuan',
         shortLabel: 'Setuju',
         badgeCount: pendingCount,
+        badgeLabel: 'menunggu persetujuan',
       },
       { href: '/admin/warga', label: 'Data Warga', shortLabel: 'Warga' },
       {
@@ -38,9 +40,10 @@ const navItems: NavItem[] = isAdmin
         label: 'Riwayat & Notif',
         shortLabel: 'Riwayat',
         badgeCount: unreadChangeCount,
+        badgeLabel: 'notifikasi perubahan belum dibaca',
       },
       { href: '/admin/berita', label: 'Berita & Darurat', shortLabel: 'Berita' },
-      { href: '/admin/kesepakatan', label: 'Kesepakatan', shortLabel: 'Task' },
+      { href: '/admin/kesepakatan', label: 'Kesepakatan', shortLabel: 'Sepakat' },
       { href: '/admin/logistik', label: 'Logistik', shortLabel: 'Logistik' },
       { href: '/admin/pengurus', label: 'Kepengurusan', shortLabel: 'Pengurus' },
       { href: '/', label: 'Beranda', shortLabel: 'Home' },
@@ -49,7 +52,7 @@ const navItems: NavItem[] = isAdmin
       { href: '/', label: 'Beranda', shortLabel: 'Beranda' },
       { href: '/pembayaran', label: 'Pembayaran', shortLabel: 'Bayar' },
       { href: '/kas', label: 'Kas Komplek', shortLabel: 'Kas' },
-      { href: '/kesepakatan', label: 'Kesepakatan', shortLabel: 'Task' },
+      { href: '/kesepakatan', label: 'Kesepakatan', shortLabel: 'Sepakat' },
       { href: '/logistik', label: 'Logistik', shortLabel: 'Logistik' },
       { href: '/profil', label: 'Data Keluarga', shortLabel: 'Keluarga' },
       { href: '/riwayat', label: 'Riwayat Data', shortLabel: 'Riwayat' },
@@ -104,7 +107,7 @@ function isActive(href: string): boolean {
                 {item.badgeCount && item.badgeCount > 0 ? (
                   <span
                     class="inline-flex items-center justify-center min-w-[24px] h-6 px-2 rounded-full bg-brand-terracotta text-white text-xs font-bold"
-                    aria-label={`${item.badgeCount} menunggu persetujuan`}
+                    aria-label={`${item.badgeCount} ${item.badgeLabel ?? 'notifikasi'}`}
                   >
                     {item.badgeCount}
                   </span>
@@ -194,7 +197,10 @@ function isActive(href: string): boolean {
                 >
                   <span>{item.shortLabel}</span>
                   {item.badgeCount && item.badgeCount > 0 ? (
-                    <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-brand-terracotta text-white text-[11px] font-bold">
+                    <span
+                      class="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-brand-terracotta text-white text-[11px] font-bold"
+                      aria-label={`${item.badgeCount} ${item.badgeLabel ?? 'notifikasi'}`}
+                    >
                       {item.badgeCount}
                     </span>
                   ) : null}
@@ -206,4 +212,13 @@ function isActive(href: string): boolean {
       </ul>
     </nav>
   </div>
+
+  <script is:inline>
+    (function () {
+      var activeMobileLink = document.querySelector('nav[aria-label="Navigasi bawah"] a[aria-current="page"]');
+      if (activeMobileLink && typeof activeMobileLink.scrollIntoView === 'function') {
+        activeMobileLink.scrollIntoView({ inline: 'center', block: 'nearest' });
+      }
+    })();
+  </script>
 </BaseLayout>

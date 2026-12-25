@@ -25,6 +25,8 @@ interface AdminTaskRow {
   description: string;
   category: TaskCategory;
   due_date: string | null;
+  image_url: string | null;
+  video_url: string | null;
   status: 'open' | 'closed';
   created_at: string;
   task_responses: Array<{
@@ -44,7 +46,7 @@ if (supabase) {
     supabase
       .from('tasks')
       .select(
-        'id, title, description, category, due_date, status, created_at, task_responses(decision, note, responded_at, houses:house_id(display_label))',
+        'id, title, description, category, due_date, image_url, video_url, status, created_at, task_responses(decision, note, responded_at, houses:house_id(display_label))',
       )
       .order('created_at', { ascending: false })
       .limit(50),
@@ -70,7 +72,7 @@ if (supabase) {
 ---
 
 <AppShell
-  title="Kelola Kesepakatan Warga"
+  title="Kesepakatan Warga"
   currentPath="/admin/kesepakatan"
   profile={session.profile}
   house={session.house}
@@ -82,7 +84,7 @@ if (supabase) {
         Panel Pengurus GVUB LCS
       </p>
       <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
-        Menu Task Persetujuan Kesepakatan
+        Kesepakatan Warga
       </h1>
       <p class="text-sm text-brand-muted mt-1">
         Buat usulan kesepakatan untuk warga dan pantau persentase persetujuan dari {activeHouseCount} rumah terdaftar aktif.
@@ -111,7 +113,13 @@ if (supabase) {
         Buat Permintaan Persetujuan Baru
       </h2>
 
-      <form action="/api/admin/tasks" method="POST" class="space-y-4">
+      <form
+        action="/api/admin/tasks"
+        method="POST"
+        enctype="multipart/form-data"
+        data-compress-upload="true"
+        class="space-y-4"
+      >
         <input type="hidden" name="action" value="create" />
 
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -165,6 +173,34 @@ if (supabase) {
               Batas Waktu (Opsional)
             </label>
             <input id="task-due" name="due_date" type="date" class="w-full" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label for="task-image" class="block text-sm font-bold text-brand-pine mb-1">
+              Unggah Gambar (Opsional, JPG/PNG/WebP)
+            </label>
+            <input
+              id="task-image"
+              name="image_file"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              class="block w-full text-sm text-brand-pine file:mr-3 file:py-2 file:px-3 file:rounded-control file:border file:border-brand-forest file:bg-brand-cream file:text-brand-ink file:font-bold"
+            />
+          </div>
+
+          <div>
+            <label for="task-video" class="block text-sm font-bold text-brand-pine mb-1">
+              Unggah Video (Opsional, MP4/WebM maks 20 MB)
+            </label>
+            <input
+              id="task-video"
+              name="video_file"
+              type="file"
+              accept="video/mp4,video/webm,video/quicktime"
+              class="block w-full text-sm text-brand-pine file:mr-3 file:py-2 file:px-3 file:rounded-control file:border file:border-brand-forest file:bg-brand-cream file:text-brand-ink file:font-bold"
+            />
           </div>
         </div>
 
@@ -249,6 +285,25 @@ if (supabase) {
                   </div>
 
                   <p class="text-sm text-brand-pine whitespace-pre-line">{task.description}</p>
+
+                  {task.image_url && (
+                    <img
+                      src={task.image_url}
+                      alt={`Lampiran gambar untuk ${task.title}`}
+                      loading="lazy"
+                      class="w-full max-h-80 object-cover rounded-control border border-brand-stone/50"
+                    />
+                  )}
+
+                  {task.video_url && (
+                    <video
+                      src={task.video_url}
+                      controls
+                      preload="metadata"
+                      playsinline
+                      class="w-full max-h-96 rounded-control border border-brand-stone/50 bg-black"
+                    ></video>
+                  )}
 
                   <!-- Progress Summary -->
                   <div class="p-4 rounded-control bg-brand-cream/70 border border-brand-stone/50 space-y-2">
