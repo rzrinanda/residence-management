@@ -1,6 +1,7 @@
 import {
   DEFAULT_COMPLEX_NAME,
   DEFAULT_THEME_ID,
+  formatComplexTitle,
   resolveThemePreset,
   sanitizeComplexName,
   type ThemePreset,
@@ -14,6 +15,7 @@ export {
   DEFAULT_THEME_ID,
   THEME_PRESETS,
   buildThemeCssVars,
+  formatComplexTitle,
   isValidThemeId,
   resolveThemePreset,
   sanitizeComplexName,
@@ -29,6 +31,7 @@ export interface BrandingConfig {
   theme: ThemePreset;
   hasCustomTheme: boolean;
   complexName: string;
+  complexTitle: string;
   hasCustomComplexName: boolean;
 }
 
@@ -66,6 +69,7 @@ export function resolveBrandingConfig(
     theme,
     hasCustomTheme: theme.id !== DEFAULT_THEME_ID,
     complexName,
+    complexTitle: formatComplexTitle(complexName),
     hasCustomComplexName: complexName !== DEFAULT_COMPLEX_NAME,
   };
 }

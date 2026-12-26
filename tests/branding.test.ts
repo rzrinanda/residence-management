@@ -4,6 +4,7 @@ import {
   DEFAULT_THEME_ID,
   THEME_PRESETS,
   buildThemeCssVars,
+  formatComplexTitle,
   hexToRgbTriplet,
   isValidThemeId,
   resolveThemePreset,
@@ -87,6 +88,12 @@ describe('Superadmin branding customization (logo, login background, theme, comp
     expect(sanitizeComplexName(null)).toBe(DEFAULT_COMPLEX_NAME);
     expect(sanitizeComplexName(undefined)).toBe(DEFAULT_COMPLEX_NAME);
     expect(sanitizeComplexName('X'.repeat(120)).length).toBe(60);
+
+    // Prevents duplicate "Perumahan Perumahan ..." when user includes "Perumahan" in complex name
+    expect(formatComplexTitle('GVUB LCS')).toBe('Perumahan GVUB LCS');
+    expect(formatComplexTitle('Perumahan GVUB LCS')).toBe('Perumahan GVUB LCS');
+    expect(formatComplexTitle('perumahan   pesona asri')).toBe('perumahan pesona asri');
+    expect(formatComplexTitle('Pesona Asri Residence')).toBe('Perumahan Pesona Asri Residence');
   });
 
   it('handles 10,000 theme CSS generations and complex name sanitizations within 300ms', () => {

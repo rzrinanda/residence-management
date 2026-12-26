@@ -37,6 +37,34 @@ let docs: ResidentDocRow[] = [];
 let maxUsersPerHouse = 2;
 let usedUserSlots = 1;
 let memberRegStatusByNik = new Map<string, string>();
+let avatarState: {
+  avatar_url: string | null;
+  pending_avatar_url: string | null;
+  avatar_status: 'none' | 'pending' | 'approved' | 'rejected';
+  avatar_rejection_reason: string;
+} = {
+  avatar_url: null,
+  pending_avatar_url: null,
+  avatar_status: 'none',
+  avatar_rejection_reason: '',
+};
+
+if (supabase) {
+  const { data: avRow } = await supabase
+    .from('profiles')
+    .select('avatar_url, pending_avatar_url, avatar_status, avatar_rejection_reason')
+    .eq('id', session.profile.id)
+    .maybeSingle();
+  if (avRow) {
+    avatarState = {
+      avatar_url: (avRow.avatar_url as string | null) ?? null,
+      pending_avatar_url: (avRow.pending_avatar_url as string | null) ?? null,
+      avatar_status:
+        (avRow.avatar_status as 'none' | 'pending' | 'approved' | 'rejected') ?? 'none',
+      avatar_rejection_reason: (avRow.avatar_rejection_reason as string) ?? '',
+    };
+  }
+}
 
 if (supabase && session.house) {
   const [memRes, docRes, settingsRes, houseUsersRes] = await Promise.all([
@@ -145,11 +173,112 @@ const docSlots: Array<{ type: 'ktp' | 'kk' | 'photo'; title: string; hint: strin
     <ProfileCompletenessCard completeness={completeness} />
 
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      <!-- Head of Household Profile Form -->
-      <section class="lg:col-span-5 bg-white border border-brand-stone/70 rounded-card p-5" aria-labelledby="kk-profile-heading">
-        <h2 id="kk-profile-heading" class="text-lg font-bold text-brand-pine">
-          Data Kepala Keluarga
-        </h2>
+      <!-- Head of Household Profile Form + Approved Photo Upload -->
+      <section class="lg:col-span-5 bg-white border border-brand-stone/70 rounded-card p-5 space-y-6" aria-labelledby="kk-profile-heading">
+        <!-- Head of Household Photo Upload (Requires Admin Approval) -->
+        <div class="p-4 rounded-control bg-brand-cream/70 border border-brand-stone/60 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm font-extrabold text-brand-pine">
+              Foto Kepala Keluarga
+            </h2>
+            {avatarState.avatar_status === 'pending' && (
+              <span class="px-2 py-0.5 rounded-control bg-amber-100 text-amber-950 border border-amber-400 text-[11px] font-bold">
+                Menunggu Persetujuan Admin
+              </span>
+            )}
+            {avatarState.avatar_status === 'approved' && avatarState.avatar_url && (
+              <span class="px-2 py-0.5 rounded-control bg-brand-forest text-white text-[11px] font-bold">
+                Disetujui &amp; Aktif
+              </span>
+            )}
+            {avatarState.avatar_status === 'rejected' && (
+              <span class="px-2 py-0.5 rounded-control bg-red-50 text-brand-alert border border-brand-alert text-[11px] font-bold">
+                Ditolak — Unggah Ulang
+              </span>
+            )}
+          </div>
+
+          <div class="flex items-center gap-3.5">
+            {avatarState.avatar_url ? (
+              <img
+                src={avatarState.avatar_url}
+                alt={`Foto Kepala Keluarga ${session.profile.full_name || 'Warga'}`}
+                width="64"
+                height="64"
+                class="w-16 h-16 rounded-full object-cover border-2 border-brand-forest shrink-0 bg-white"
+              />
+            ) : (
+              <div
+                aria-hidden="true"
+                class="w-16 h-16 rounded-full bg-brand-forest/15 border border-brand-forest/30 text-brand-pine font-extrabold text-lg flex items-center justify-center shrink-0"
+              >
+                {(session.profile.full_name || 'KK').slice(0, 2).toUpperCase()}
+              </div>
+            )}
+            <p class="text-xs text-brand-muted leading-relaxed">
+              Setiap foto yang diunggah akan ditinjau Admin terlebih dahulu sebelum diterapkan sebagai foto resmi Kepala Keluarga.
+            </p>
+          </div>
+
+          {avatarState.avatar_status === 'pending' && avatarState.pending_avatar_url && (
+            <div class="flex items-center gap-3 p-2.5 rounded-control bg-amber-50 border border-amber-300 text-xs text-amber-950">
+              <img
+                src={avatarState.pending_avatar_url}
+                alt="Pratinjau foto yang menunggu persetujuan Admin"
+                width="44"
+                height="44"
+                class="w-11 h-11 rounded-control object-cover border border-amber-400 shrink-0"
+              />
+              <span>Foto baru sedang menunggu persetujuan Admin. Anda dapat menggantinya jika diperlukan.</span>
+            </div>
+          )}
+
+          {avatarState.avatar_status === 'rejected' && avatarState.avatar_rejection_reason && (
+            <div role="alert" class="p-3 rounded-control bg-red-50 border border-brand-alert text-xs text-brand-alert space-y-1">
+              <p class="font-bold">Foto sebelumnya ditolak oleh Admin:</p>
+              <p>{avatarState.avatar_rejection_reason}</p>
+              <p class="text-brand-pine font-medium">Silakan unggah ulang foto Kepala Keluarga yang sesuai.</p>
+            </div>
+          )}
+
+          <form
+            action="/api/profile/avatar"
+            method="POST"
+            enctype="multipart/form-data"
+            data-compress-upload="true"
+            class="space-y-2.5"
+          >
+            <div>
+              <label for="kk-avatar-file" class="block text-xs font-bold text-brand-pine mb-1">
+                {avatarState.avatar_status === 'rejected'
+                  ? 'Unggah Ulang Foto Kepala Keluarga (JPG/PNG/WebP, maks 2 MB)'
+                  : 'Unggah Foto Kepala Keluarga (JPG/PNG/WebP, maks 2 MB)'}
+              </label>
+              <input
+                id="kk-avatar-file"
+                name="avatar_file"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                required
+                class="block w-full text-xs text-brand-pine file:mr-2.5 file:py-2 file:px-3 file:rounded-control file:border file:border-brand-forest file:bg-white file:text-brand-ink file:font-bold"
+              />
+            </div>
+            <button
+              type="submit"
+              data-loading-text="Mengunggah foto..."
+              class="min-h-[44px] px-4 py-2 rounded-control bg-brand-forest text-white text-xs font-bold hover:bg-brand-ink"
+            >
+              {avatarState.avatar_status === 'rejected'
+                ? 'Unggah Ulang untuk Persetujuan'
+                : 'Ajukan Foto Kepala Keluarga'}
+            </button>
+          </form>
+        </div>
+
+        <div>
+          <h2 id="kk-profile-heading" class="text-lg font-bold text-brand-pine">
+            Data Kepala Keluarga
+          </h2>
 
         <form action="/api/profile" method="POST" class="mt-4 space-y-4">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm bg-brand-cream/70 border border-brand-stone/50 rounded-control p-3">
@@ -218,6 +347,7 @@ const docSlots: Array<{ type: 'ktp' | 'kk' | 'photo'; title: string; hint: strin
             Simpan Data Kepala Keluarga
           </button>
         </form>
+        </div>
 
         {
           session.house && (

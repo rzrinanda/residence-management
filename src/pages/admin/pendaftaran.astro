@@ -38,14 +38,23 @@ interface HouseStatusReqRow {
   profiles: { full_name: string; nik: string } | null;
 }
 
+interface PendingAvatarRow {
+  id: string;
+  full_name: string;
+  pending_avatar_url: string;
+  updated_at: string;
+  houses: Array<{ display_label: string }> | { display_label: string } | null;
+}
+
 let pendingRegs: RegRequestRow[] = [];
 let awaitingPasswordRegs: RegRequestRow[] = [];
 let activeRegs: RegRequestRow[] = [];
 let pendingHouseReqs: HouseStatusReqRow[] = [];
+let pendingAvatars: PendingAvatarRow[] = [];
 let maxUsersPerHouse = 2;
 
 if (supabase) {
-  const [regsRes, houseReqsRes, settingsRes] = await Promise.all([
+  const [regsRes, houseReqsRes, settingsRes, avatarsRes] = await Promise.all([
     supabase
       .from('registration_requests')
       .select(
@@ -63,6 +72,13 @@ if (supabase) {
       .order('created_at', { ascending: false })
       .limit(50),
     supabase.from('app_settings').select('max_users_per_house').eq('id', 1).maybeSingle(),
+    supabase
+      .from('profiles')
+      .select('id, full_name, pending_avatar_url, updated_at, houses:houses!houses_head_of_household_id_fkey(display_label)')
+      .eq('avatar_status', 'pending')
+      .not('pending_avatar_url', 'is', null)
+      .order('updated_at', { ascending: false })
+      .limit(50),
   ]);
 
   if (settingsRes.data?.max_users_per_house) {
@@ -79,9 +95,13 @@ if (supabase) {
   if (houseReqsRes.data) {
     pendingHouseReqs = houseReqsRes.data as unknown as HouseStatusReqRow[];
   }
+
+  if (avatarsRes.data) {
+    pendingAvatars = avatarsRes.data as unknown as PendingAvatarRow[];
+  }
 }
 
-const totalPending = pendingRegs.length + pendingHouseReqs.length;
+const totalPending = pendingRegs.length + pendingHouseReqs.length + pendingAvatars.length;
 const dateFmt = new Intl.DateTimeFormat('id-ID', {
   dateStyle: 'medium',
   timeStyle: 'short',
@@ -153,6 +173,107 @@ const dateFmt = new Intl.DateTimeFormat('id-ID', {
           Simpan Batas
         </button>
       </form>
+    </section>
+
+    <!-- Queue 0: Pending Head of Household Photo Approvals -->
+    <section aria-labelledby="pending-avatar-heading" class="space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h2 id="pending-avatar-heading" class="text-lg font-bold text-brand-pine">
+          Persetujuan Foto Kepala Keluarga ({pendingAvatars.length})
+        </h2>
+      </div>
+
+      {
+        pendingAvatars.length === 0 ? (
+          <div class="bg-white border border-brand-stone/70 rounded-card p-5 text-sm text-brand-muted">
+            Tidak ada foto Kepala Keluarga yang menunggu persetujuan saat ini.
+          </div>
+        ) : (
+          <div class="space-y-3">
+            {pendingAvatars.map((av) => {
+              const houseLabel = Array.isArray(av.houses)
+                ? (av.houses[0]?.display_label ?? 'Unit Warga')
+                : (av.houses?.display_label ?? 'Unit Warga');
+              return (
+                <article class="bg-white border-2 border-brand-gold rounded-card p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                  <div class="flex items-center gap-3.5 min-w-0">
+                    <button
+                      type="button"
+                      data-media-popup="image"
+                      data-media-url={av.pending_avatar_url}
+                      data-media-title={`Foto Kepala Keluarga — ${av.full_name || houseLabel}`}
+                      class="shrink-0 rounded-full overflow-hidden border-2 border-brand-forest focus-visible:outline-none"
+                      aria-label={`Perbesar foto ${av.full_name || houseLabel}`}
+                    >
+                      <img
+                        src={av.pending_avatar_url}
+                        alt={`Pratinjau foto ${av.full_name || houseLabel}`}
+                        width="64"
+                        height="64"
+                        loading="lazy"
+                        class="w-16 h-16 object-cover bg-brand-cream"
+                      />
+                    </button>
+                    <div class="min-w-0 space-y-1">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span class="text-base font-extrabold text-brand-pine">{houseLabel}</span>
+                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-control bg-amber-100 text-amber-950 border border-amber-400 text-xs font-bold">
+                          Menunggu Approval Foto
+                        </span>
+                      </div>
+                      <p class="text-sm font-semibold text-brand-pine truncate">
+                        {av.full_name || 'Kepala Keluarga'}
+                      </p>
+                      <p class="text-xs text-brand-muted">
+                        Diunggah {dateFmt.format(new Date(av.updated_at))} &middot; Klik foto untuk perbesar
+                      </p>
+                    </div>
+                  </div>
+
+                  <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                    <form action="/api/admin/avatar-approval" method="POST">
+                      <input type="hidden" name="profile_id" value={av.id} />
+                      <input type="hidden" name="decision" value="approved" />
+                      <button
+                        type="submit"
+                        data-loading-text="Menyetujui..."
+                        class="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-control bg-brand-forest text-white text-sm font-bold hover:bg-brand-ink"
+                      >
+                        Setujui &amp; Terapkan
+                      </button>
+                    </form>
+
+                    <form action="/api/admin/avatar-approval" method="POST" class="flex flex-col sm:flex-row gap-2">
+                      <input type="hidden" name="profile_id" value={av.id} />
+                      <input type="hidden" name="decision" value="rejected" />
+                      <label for={`reject-av-${av.id}`} class="visually-hidden">
+                        Alasan penolakan foto
+                      </label>
+                      <input
+                        id={`reject-av-${av.id}`}
+                        name="rejection_reason"
+                        type="text"
+                        required
+                        minlength="3"
+                        maxlength="240"
+                        placeholder="Alasan penolakan (wajib)..."
+                        class="w-full sm:w-52 text-sm"
+                      />
+                      <button
+                        type="submit"
+                        data-loading-text="Menolak..."
+                        class="min-h-[44px] px-3.5 py-2 rounded-control border border-brand-alert bg-white text-brand-alert text-xs font-bold hover:bg-red-50 shrink-0"
+                      >
+                        Tolak Foto
+                      </button>
+                    </form>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )
+      }
     </section>
 
     <!-- Queue 1: Pending Resident NIK Registrations -->

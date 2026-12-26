@@ -195,34 +195,41 @@ export async function loadSessionContext(
   const profileIsAdmin = isAdminRole(profile.role);
   const needAdminCounts = profileIsAdmin && !isApiPath;
 
-  const [{ data: membership }, disabledMenus, unreadRes, pendingRegRes, pendingStatusRes] = await Promise.all([
-    supabase
-      .from('house_users')
-      .select(
-        'member_role, houses:house_id(id, block, house_number, display_label, status, occupancy_type, deactivated_reason)',
-      )
-      .eq('user_id', userId)
-      .maybeSingle(),
-    getCachedDisabledMenus(supabase),
-    needAdminCounts
-      ? supabase
-          .from('resident_change_logs')
-          .select('*', { count: 'exact', head: true })
-          .eq('is_read_by_admin', false)
-      : Promise.resolve({ count: 0 }),
-    needAdminCounts
-      ? supabase
-          .from('registration_requests')
-          .select('*', { count: 'exact', head: true })
-          .eq('status', 'pending_approval')
-      : Promise.resolve({ count: 0 }),
-    needAdminCounts
-      ? supabase
-          .from('house_status_requests')
-          .select('*', { count: 'exact', head: true })
-          .eq('status', 'pending')
-      : Promise.resolve({ count: 0 }),
-  ]);
+  const [{ data: membership }, disabledMenus, unreadRes, pendingRegRes, pendingStatusRes, pendingAvatarRes] =
+    await Promise.all([
+      supabase
+        .from('house_users')
+        .select(
+          'member_role, houses:house_id(id, block, house_number, display_label, status, occupancy_type, deactivated_reason)',
+        )
+        .eq('user_id', userId)
+        .maybeSingle(),
+      getCachedDisabledMenus(supabase),
+      needAdminCounts
+        ? supabase
+            .from('resident_change_logs')
+            .select('*', { count: 'exact', head: true })
+            .eq('is_read_by_admin', false)
+        : Promise.resolve({ count: 0 }),
+      needAdminCounts
+        ? supabase
+            .from('registration_requests')
+            .select('*', { count: 'exact', head: true })
+            .eq('status', 'pending_approval')
+        : Promise.resolve({ count: 0 }),
+      needAdminCounts
+        ? supabase
+            .from('house_status_requests')
+            .select('*', { count: 'exact', head: true })
+            .eq('status', 'pending')
+        : Promise.resolve({ count: 0 }),
+      needAdminCounts
+        ? supabase
+            .from('profiles')
+            .select('*', { count: 'exact', head: true })
+            .eq('avatar_status', 'pending')
+        : Promise.resolve({ count: 0 }),
+    ]);
 
   let resolvedHouse = (membership?.houses as unknown as UserHouse | null) ?? null;
   let resolvedRole: 'head' | 'member' | null = membership?.member_role
@@ -243,7 +250,8 @@ export async function loadSessionContext(
   }
 
   const unreadChangeCount = unreadRes.count ?? 0;
-  const pendingCount = (pendingRegRes.count ?? 0) + (pendingStatusRes.count ?? 0);
+  const pendingCount =
+    (pendingRegRes.count ?? 0) + (pendingStatusRes.count ?? 0) + (pendingAvatarRes.count ?? 0);
 
   if (isGetPage && authFingerprint && cacheSecret) {
     writeSessionCacheCookie(

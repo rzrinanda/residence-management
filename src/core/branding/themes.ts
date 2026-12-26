@@ -192,6 +192,18 @@ export function sanitizeComplexName(raw: unknown): string {
   return cleaned;
 }
 
+/**
+ * Prevents duplicate "Perumahan Perumahan ..." when the configured complex name
+ * already starts with "Perumahan".
+ */
+export function formatComplexTitle(complexName: string | null | undefined): string {
+  const safe = sanitizeComplexName(complexName);
+  if (/^perumahan\b/i.test(safe)) {
+    return safe;
+  }
+  return `Perumahan ${safe}`;
+}
+
 export function hexToRgbTriplet(hex: string): string {
   const normalized = hex.trim().replace(/^#/, '');
   if (!/^[0-9a-fA-F]{6}$/.test(normalized)) {

@@ -369,7 +369,7 @@ const paymentUrl = `${Astro.url.origin}/pembayaran`;
         <CashflowChart
           series={chartSeries}
           titleId="svg-cashflow-title"
-          ariaTitle={`Grafik pemasukan dan pengeluaran bulanan Perumahan ${Astro.locals.branding?.complexName ?? 'GVUB LCS'}`}
+          ariaTitle={`Grafik pemasukan dan pengeluaran bulanan ${Astro.locals.branding?.complexTitle ?? 'Perumahan GVUB LCS'}`}
         />
       </section>
 

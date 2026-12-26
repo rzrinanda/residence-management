@@ -94,7 +94,7 @@ const missionLines = committee.mission
           {committee.period_label}
         </p>
         <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
-          Kepengurusan Perumahan {Astro.locals.branding?.complexName ?? 'GVUB LCS'}
+          Kepengurusan {Astro.locals.branding?.complexTitle ?? 'Perumahan GVUB LCS'}
         </h1>
       </div>
       {
@@ -114,7 +114,7 @@ const missionLines = committee.mission
         <figure class="bg-white border border-brand-stone/70 rounded-card overflow-hidden">
           <img
             src={committee.banner_image_url}
-            alt={`Struktur dan dokumentasi kepengurusan Perumahan ${Astro.locals.branding?.complexName ?? 'GVUB LCS'}`}
+            alt={`Struktur dan dokumentasi kepengurusan ${Astro.locals.branding?.complexTitle ?? 'Perumahan GVUB LCS'}`}
             width="960"
             height="480"
             class="w-full max-h-[420px] object-cover"

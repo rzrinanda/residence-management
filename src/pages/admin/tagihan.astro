@@ -35,7 +35,8 @@ if (!isAdminRole(session.profile.role)) {
 }
 
 const complexName = Astro.locals.branding?.complexName ?? 'GVUB LCS';
-const effectiveDefaultWaTemplate = DEFAULT_WA_REMINDER_TEMPLATE.replace(/GVUB LCS/g, complexName);
+const complexTitle = Astro.locals.branding?.complexTitle ?? 'Perumahan GVUB LCS';
+const effectiveDefaultWaTemplate = DEFAULT_WA_REMINDER_TEMPLATE.replace(/Perumahan GVUB LCS/g, complexTitle);
 const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
 const now = new Date();
 const year = Number.parseInt(Astro.url.searchParams.get('year') ?? String(now.getFullYear()), 10) || now.getFullYear();

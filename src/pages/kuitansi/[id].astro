@@ -91,7 +91,7 @@ const dateFmt = new Intl.DateTimeFormat('id-ID', {
             <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-5 border-b border-brand-stone/60">
               <img
                 src={branding.logoUrl}
-                alt={`Perumahan ${branding.complexName}`}
+                alt={branding.complexTitle}
                 width="176"
                 height="88"
                 class="max-h-16 w-40 object-contain object-left"
@@ -174,7 +174,7 @@ const dateFmt = new Intl.DateTimeFormat('id-ID', {
             </div>
 
             <footer class="flex items-center justify-between gap-2 pt-3 border-t border-brand-stone/50 text-xs text-brand-muted">
-              <span>Diterbitkan otomatis oleh sistem Perumahan {branding.complexName}.</span>
+              <span>Diterbitkan otomatis oleh sistem {branding.complexTitle}.</span>
               <span class="font-extrabold text-brand-forest uppercase">STATUS: LUNAS</span>
             </footer>
           </article>

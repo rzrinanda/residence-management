@@ -8,12 +8,12 @@ interface Props {
 }
 
 const branding = Astro.locals.branding ?? (await loadBrandingConfig());
-const complexName = branding.complexName;
+const complexTitle = branding.complexTitle;
 const themeCss = buildThemeCssVars(branding.theme);
 
 const {
   title,
-  description = `Aplikasi manajemen warga Perumahan ${complexName} yang ringan, cepat, dan aman.`,
+  description = `Aplikasi manajemen warga ${complexTitle} yang ringan, cepat, dan aman.`,
 } = Astro.props;
 ---
 
@@ -28,7 +28,7 @@ const {
     <link rel="preload" as="image" href={branding.logoUrl} fetchpriority="high" />
     <link rel="expect" href="#main-content" blocking="render" />
     <style set:html={themeCss}></style>
-    <title>{title} | Perumahan {complexName}</title>
+    <title>{title} | {complexTitle}</title>
   </head>
   <body class="bg-brand-cream text-brand-pine antialiased">
     <div id="nav-progress" aria-hidden="true"></div>

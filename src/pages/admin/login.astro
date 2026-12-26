@@ -10,6 +10,7 @@ if (session.profile) {
 
 const branding = Astro.locals.branding ?? (await loadBrandingConfig());
 const complexName = branding.complexName;
+const complexTitle = branding.complexTitle;
 const bgStyle = branding.loginBgUrl
   ? `background-image: linear-gradient(rgba(20, 52, 27, 0.42), rgba(20, 52, 27, 0.56)), url('${branding.loginBgUrl.replace(/'/g, '%27')}'); background-size: cover; background-position: center;`
   : undefined;
@@ -19,7 +20,7 @@ const statusParam = Astro.url.searchParams.get('status') ?? '';
 const prefillUsername = Astro.url.searchParams.get('username') ?? '';
 ---
 
-<BaseLayout title="Masuk Admin Pengurus" description={`Halaman login khusus Admin Pengurus Perumahan ${complexName}.`}>
+<BaseLayout title="Masuk Admin Pengurus" description={`Halaman login khusus Admin Pengurus ${complexTitle}.`}>
   <main id="main-content" style={bgStyle} class="min-h-screen flex flex-col justify-center px-4 py-8 sm:px-6">
     <div class="w-full max-w-md mx-auto">
       <div class="mb-6 flex justify-center">
@@ -31,7 +32,7 @@ const prefillUsername = Astro.url.searchParams.get('username') ?? '';
         >
           <img
             src={branding.logoUrl}
-            alt={`Perumahan ${complexName}`}
+            alt={complexTitle}
             width="240"
             height="120"
             fetchpriority="high"

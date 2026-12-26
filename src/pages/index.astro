@@ -1,7 +1,13 @@
 ---
 import { isAdminRole } from '../lib/auth';
 import AppShell from '../layouts/AppShell.astro';
+import ArrearsCarousel from '../components/ArrearsCarousel.astro';
 import ProfileCompletenessCard from '../components/ProfileCompletenessCard.astro';
+import {
+  buildArrearsCarouselSummary,
+  type ArrearsBillInput,
+  type ArrearsCarouselSummary,
+} from '../core/arrears/carousel';
 import { formatBillingPeriod, formatRupiah } from '../lib/billing';
 import { evaluateProfileCompleteness, type ProfileCompletenessResult } from '../lib/profile-completeness';
 import { createSupabaseAdminClient, createSupabaseServerClient } from '../lib/supabase';
@@ -10,6 +16,7 @@ import type { EmergencyContact } from './api/admin/emergency-contacts';
 
 const { session, branding } = Astro.locals;
 const complexName = branding?.complexName ?? 'GVUB LCS';
+const complexTitle = branding?.complexTitle ?? 'Perumahan GVUB LCS';
 if (!session.profile) {
   return Astro.redirect('/login');
 }
@@ -63,7 +70,7 @@ let committee: CommitteeProfile = {
 let committeeMembers: CommitteeMemberRow[] = [];
 let arrearsMode: 'private_only' | 'all_residents' = 'private_only';
 let ownUnpaidBills: Array<{ billing_year: number; billing_month: number; total_amount: number }> = [];
-let publicArrearsUnits: Array<{ displayLabel: string; count: number; total: number }> = [];
+let arrearsSummary: ArrearsCarouselSummary = { cards: [], currentUserHasArrears: false };
 let residentCompleteness: ProfileCompletenessResult | null = null;
 
 if (supabase) {
@@ -108,33 +115,21 @@ if (supabase) {
     committeeMembers = commMemRes.data as unknown as CommitteeMemberRow[];
   }
 
-  // Load arrears info according to Admin privacy setting (never exposing inactive vacant houses or neighbor PII)
+  // Load arrears info according to Admin privacy setting (never exposing inactive vacant houses or unapproved photos)
   if (arrearsMode === 'all_residents') {
     const adminClient = createSupabaseAdminClient();
     if (adminClient) {
       const { data: unpaidRows } = await adminClient
         .from('billing_items')
-        .select('total_amount, houses:house_id(display_label, status)')
+        .select(
+          'house_id, billing_year, billing_month, total_amount, houses:house_id(display_label, status, profiles:head_of_household_id(full_name, avatar_url))',
+        )
         .in('status', ['unpaid', 'rejected'])
-        .limit(500);
+        .limit(1000);
 
-      const grouped = new Map<string, { displayLabel: string; count: number; total: number }>();
-      for (const r of (unpaidRows ?? []) as unknown as Array<{
-        total_amount: number;
-        houses: { display_label: string; status: string } | null;
-      }>) {
-        if (!r.houses || r.houses.status !== 'active') continue;
-        const curr = grouped.get(r.houses.display_label) ?? {
-          displayLabel: r.houses.display_label,
-          count: 0,
-          total: 0,
-        };
-        curr.count += 1;
-        curr.total += r.total_amount;
-        grouped.set(r.houses.display_label, curr);
-      }
-      publicArrearsUnits = Array.from(grouped.values()).sort((a, b) =>
-        a.displayLabel.localeCompare(b.displayLabel, 'id', { numeric: true }),
+      arrearsSummary = buildArrearsCarouselSummary(
+        (unpaidRows ?? []) as unknown as ArrearsBillInput[],
+        session.house?.id,
       );
     }
   } else if (session.house && session.house.status === 'active') {
@@ -213,7 +208,7 @@ const committeeMissionLines = committee.mission
     <header class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
       <div>
         <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
-          Perumahan {complexName}
+          {complexTitle}
         </p>
         <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
           Selamat datang, {session.profile.full_name || `Warga ${complexName}`}
@@ -256,34 +251,13 @@ const committeeMissionLines = committee.mission
       )
     }
 
-    <!-- Arrears Info Banner on Home (controlled by Admin arrears_visibility_mode) -->
+    <!-- Arrears Card Carousel on Home (controlled by Admin arrears_visibility_mode) -->
     {
-      arrearsMode === 'all_residents' && publicArrearsUnits.length > 0 && (
-        <section
-          aria-labelledby="home-arrears-public-heading"
-          class="bg-amber-50 border-2 border-brand-terracotta rounded-card p-5 space-y-3"
-        >
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <h2 id="home-arrears-public-heading" class="text-base font-extrabold text-brand-terracotta">
-              Informasi Tunggakan Iuran Komplek ({publicArrearsUnits.length} Unit Aktif)
-            </h2>
-            {!isAdmin && (
-              <a
-                href="/pembayaran"
-                class="inline-flex items-center min-h-[44px] px-3.5 py-1.5 rounded-control bg-brand-forest text-white text-xs font-bold"
-              >
-                Bayar Iuran
-              </a>
-            )}
-          </div>
-          <div class="flex flex-wrap gap-2">
-            {publicArrearsUnits.map((u) => (
-              <span class="inline-flex items-center px-2.5 py-1 rounded-control bg-white border border-brand-terracotta/50 text-xs font-bold text-brand-pine">
-                {u.displayLabel} ({u.count} bln &middot; {formatRupiah(u.total)})
-              </span>
-            ))}
-          </div>
-        </section>
+      arrearsMode === 'all_residents' && arrearsSummary.cards.length > 0 && (
+        <ArrearsCarousel
+          cards={arrearsSummary.cards}
+          showPayButton={!isAdmin && arrearsSummary.currentUserHasArrears}
+        />
       )
     }
 
@@ -598,7 +572,7 @@ const committeeMissionLines = committee.mission
             {committee.period_label}
           </p>
           <h2 id="committee-dialog-title" class="text-lg sm:text-xl font-extrabold text-brand-pine mt-0.5">
-            Kepengurusan Perumahan {complexName}
+            Kepengurusan {complexTitle}
           </h2>
         </div>
         <form method="dialog" class="shrink-0">
@@ -614,7 +588,7 @@ const committeeMissionLines = committee.mission
       {committee.banner_image_url && (
         <img
           src={committee.banner_image_url}
-          alt={`Dokumentasi kepengurusan Perumahan ${complexName}`}
+          alt={`Dokumentasi kepengurusan ${complexTitle}`}
           loading="lazy"
           class="w-full max-h-60 object-cover rounded-control border border-brand-stone/50"
         />

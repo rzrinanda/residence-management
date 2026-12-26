@@ -1,0 +1,159 @@
+---
+import type { ArrearsCardItem } from '../core/arrears/carousel';
+import { formatRupiah } from '../lib/billing';
+
+interface Props {
+  cards: ArrearsCardItem[];
+  showPayButton: boolean;
+}
+
+const { cards, showPayButton } = Astro.props;
+---
+
+{
+  cards.length > 0 && (
+    <section
+      aria-labelledby="home-arrears-public-heading"
+      class="bg-amber-50 border-2 border-brand-terracotta rounded-card p-4 sm:p-5 space-y-3.5"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
+        <div class="min-w-0">
+          <h2 id="home-arrears-public-heading" class="text-base font-extrabold text-brand-terracotta">
+            Informasi Tunggakan Iuran Komplek ({cards.length} Unit Aktif)
+          </h2>
+          <p class="text-xs text-brand-muted mt-0.5">
+            Geser ke samping untuk melihat detail unit dan bulan tertunggak.
+          </p>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+          {cards.length > 1 && (
+            <div class="hidden sm:flex items-center gap-1.5" aria-label="Kontrol geser kartu tunggakan">
+              <button
+                type="button"
+                data-arrears-prev
+                aria-label="Geser tunggakan ke kiri"
+                class="inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-control border border-brand-terracotta/50 bg-white text-brand-pine font-bold text-sm hover:bg-brand-cream"
+              >
+                &larr;
+              </button>
+              <button
+                type="button"
+                data-arrears-next
+                aria-label="Geser tunggakan ke kanan"
+                class="inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-control border border-brand-terracotta/50 bg-white text-brand-pine font-bold text-sm hover:bg-brand-cream"
+              >
+                &rarr;
+              </button>
+            </div>
+          )}
+
+          {showPayButton && (
+            <a
+              href="/pembayaran"
+              class="inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-control bg-brand-forest text-white text-xs font-bold hover:bg-brand-ink"
+            >
+              Bayar Iuran
+            </a>
+          )}
+        </div>
+      </div>
+
+      <!-- Native CSS scroll-snap horizontal card carousel (zero external library, 60fps swipe) -->
+      <div
+        data-arrears-track
+        tabindex="0"
+        role="region"
+        aria-label="Daftar kartu tunggakan warga"
+        class="flex gap-3 overflow-x-auto pb-2 -mx-1 px-1 snap-x snap-mandatory scroll-smooth"
+      >
+        {cards.map((card) => (
+          <article
+            class:list={[
+              'w-[264px] sm:w-[288px] shrink-0 snap-start rounded-card bg-white border p-4 flex flex-col justify-between gap-3',
+              card.isCurrentUserHouse
+                ? 'border-2 border-brand-terracotta shadow-sm'
+                : 'border-brand-terracotta/40',
+            ]}
+          >
+            <div class="flex items-center gap-3 min-w-0">
+              {card.avatarUrl ? (
+                <img
+                  src={card.avatarUrl}
+                  alt={`Foto Kepala Keluarga ${card.headName}`}
+                  width="52"
+                  height="52"
+                  loading="lazy"
+                  decoding="async"
+                  class="w-[52px] h-[52px] rounded-full object-cover border border-brand-stone/70 shrink-0 bg-brand-cream"
+                />
+              ) : (
+                <div
+                  aria-hidden="true"
+                  class="w-[52px] h-[52px] rounded-full bg-brand-forest/15 border border-brand-forest/30 text-brand-pine font-extrabold text-base flex items-center justify-center shrink-0"
+                >
+                  {card.initials}
+                </div>
+              )}
+
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="inline-flex items-center px-2 py-0.5 rounded-control bg-brand-pine text-white text-xs font-extrabold">
+                    {card.houseLabel}
+                  </span>
+                  {card.isCurrentUserHouse && (
+                    <span class="inline-flex items-center px-2 py-0.5 rounded-control bg-amber-100 text-amber-950 border border-amber-400 text-[11px] font-bold">
+                      Unit Anda
+                    </span>
+                  )}
+                </div>
+                <p class="text-sm font-bold text-brand-pine mt-1 truncate" title={card.headName}>
+                  {card.headName}
+                </p>
+              </div>
+            </div>
+
+            <div class="pt-2.5 border-t border-brand-stone/40 space-y-2">
+              <div class="flex items-center justify-between gap-2 text-xs">
+                <span class="font-bold text-brand-terracotta">
+                  {card.monthCount} bulan tertunggak
+                </span>
+                <span class="font-extrabold text-brand-pine">
+                  {formatRupiah(card.totalAmount)}
+                </span>
+              </div>
+
+              <div class="flex flex-wrap gap-1.5" aria-label="Bulan tertunggak">
+                {card.months.map((m) => (
+                  <span class="inline-flex items-center px-2 py-0.5 rounded-control bg-amber-50 border border-brand-terracotta/30 text-[11px] font-semibold text-brand-pine">
+                    {m}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </article>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+<script is:inline>
+  (function () {
+    var track = document.querySelector('[data-arrears-track]');
+    var prev = document.querySelector('[data-arrears-prev]');
+    var next = document.querySelector('[data-arrears-next]');
+    if (!track) return;
+    var step = 304;
+    if (prev) {
+      prev.addEventListener('click', function () {
+        track.scrollBy({ left: -step, behavior: 'smooth' });
+      });
+    }
+    if (next) {
+      next.addEventListener('click', function () {
+        track.scrollBy({ left: step, behavior: 'smooth' });
+      });
+    }
+  })();
+</script>

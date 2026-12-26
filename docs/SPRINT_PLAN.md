@@ -16,7 +16,9 @@ Dokumen ini mencatat status aktual seluruh sprint yang telah selesai hingga Spri
 | Sprint 7 | Kesepakatan Warga (Gambar/Video) dan Logistik Komplek (Foto Wajib/Video) | Selesai | `39a5ddc`, `010e25f`, `dcc5a55` |
 | UI/UX Polish | Pop-up Media Universal, Responsivitas 6,1 Inci, Info Kepengurusan di Home, Grafik Sumbu Y | Selesai | `dd125c2`, `3f52bef`, `f5212b7` |
 | Hardening | Audit UI/UX & Engine, Perbaikan Bug Kritis, Uji Beban 50 User, 27/27 Unit Test | Selesai | Tersinkron di `master` |
-| Sprint 8 | Optimasi Agregasi SQL, Rate Limiting Auth, Drawer Mobile Admin, Meteran Air | Direncanakan | Backlog |
+| Sprint 8 | Multi-Admin Edit, Superadmin Audit Log Partisi & Menu Config, Branding Logo & Login BG | Selesai | `0e3b965`, `424a0e9`, `ce1b6c3` |
+| Sprint 9 | Clean Architecture Dynamic Table Per-Column Sort, 5 Tema Warna & Nama Komplek, Carousel Tunggakan, Persetujuan Foto KK | Selesai | `948a45e`, `0433bb5`, `9658ad3` |
+| Sprint 10 | Optimasi Agregasi SQL, Rate Limiting Auth, Drawer Mobile Admin, Meteran Air | Direncanakan | Backlog |
 
 ## Detail Pencapaian per Sprint
 
@@ -67,10 +69,20 @@ Dokumen ini mencatat status aktual seluruh sprint yang telah selesai hingga Spri
 - Migrasi hardening RLS dan trigger (`202612250014_audit_security_concurrency_fixes.sql`).
 - Pengujian beban 50 user login dan mengakses 8 halaman utama secara bersamaan (`scripts/load-test-50-users.mjs`).
 
-## Backlog Sprint 8 (Rencana Selanjutnya)
+### Sprint 8 - Superadmin Governance, Audit Log Partisi & Branding (Selesai)
+- Pembuatan dan edit inline akun Admin lain dengan password opsional (`fe39b53`, `4b41490`).
+- Role Superadmin (`admin`), trigger audit log presisi milidetik untuk 20 tabel, partisi bulanan `RANGE` pada skema `app_private` (`202612250017` - `202612250019`), serta kontrol aktif/nonaktif menu warga dan admin.
+- Kustomisasi logo aplikasi dan gambar background halaman login khusus Superadmin (`202612250020`).
+
+### Sprint 9 - Clean Architecture, Tema 5 Palet, Nama Komplek, Carousel Tunggakan & Persetujuan Foto KK (Selesai)
+- Refactor seluruh 6 halaman berpaginasi ke Clean Architecture & prinsip SOLID (`src/core/table`, `src/application/tables/specs.ts`, `src/infrastructure/supabase/table-query.ts`, `DataTableToolbar`, `SortableTh`, `PaginationNav`) dengan sortir klik per kolom dan gerbang kualitas otomatis `npm run verify:major` (`AGENTS.md`).
+- Penambahan 5 pilihan palet warna tema dinamis (CSS variables WCAG AA) dan kustomisasi nama komplek di seluruh aplikasi khusus Superadmin (`202612260001_theme_and_complex_name.sql`), termasuk pencegahan duplikasi kata "Perumahan".
+- Kartu carousel tunggakan ringan berbasis CSS scroll-snap di Beranda yang menampilkan Nomor Rumah, Nama Kepala Keluarga, Foto Kepala Keluarga terverifikasi, serta rincian bulan-bulan tertunggak, dan hanya menampilkan tombol Bayar Iuran jika unit user login memang memiliki tunggakan.
+- Alur unggah Foto Kepala Keluarga di `/profil` dengan persetujuan Admin di `/admin/pendaftaran` (`202612260002_head_photo_approval.sql`), lengkap dengan penolakan wajib disertai alasan dan alur unggah ulang.
+
+## Backlog Sprint 10 (Rencana Selanjutnya)
 
 1. Memindahkan agregasi saldo kas berjalan dan grafik 6 bulan ke Postgres View/RPC agar akurat tanpa batas baris.
-2. Menambahkan pagination pada `/admin/warga`.
-3. Menambahkan konfirmasi (`data-confirm`) pada seluruh aksi hapus destruktif dan drawer navigasi mobile untuk Admin.
-4. Menambahkan rate limiting pada endpoint autentikasi dan kode aktivasi satu kali pakai.
-5. Mengaktifkan fitur input dan penagihan berbasis meteran air (opsional sesuai kebijakan pengurus).
+2. Menambahkan konfirmasi (`data-confirm`) pada seluruh aksi hapus destruktif dan drawer navigasi mobile untuk Admin.
+3. Menambahkan rate limiting pada endpoint autentikasi dan kode aktivasi satu kali pakai.
+4. Mengaktifkan fitur input dan penagihan berbasis meteran air (opsional sesuai kebijakan pengurus).

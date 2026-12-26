@@ -9,7 +9,7 @@ if (session.profile) {
 }
 
 const branding = Astro.locals.branding ?? (await loadBrandingConfig());
-const complexName = branding.complexName;
+const complexTitle = branding.complexTitle;
 const bgStyle = branding.loginBgUrl
   ? `background-image: linear-gradient(rgba(20, 52, 27, 0.42), rgba(20, 52, 27, 0.56)), url('${branding.loginBgUrl.replace(/'/g, '%27')}'); background-size: cover; background-position: center;`
   : undefined;
@@ -19,7 +19,7 @@ const statusParam = Astro.url.searchParams.get('status') ?? '';
 const prefillNik = Astro.url.searchParams.get('nik') ?? '';
 ---
 
-<BaseLayout title="Masuk Warga" description={`Masuk ke portal warga Perumahan ${complexName} menggunakan Nomor KTP dan Password.`}>
+<BaseLayout title="Masuk Warga" description={`Masuk ke portal warga ${complexTitle} menggunakan Nomor KTP dan Password.`}>
   <main id="main-content" style={bgStyle} class="min-h-screen flex flex-col justify-center px-4 py-8 sm:px-6">
     <div class="w-full max-w-md mx-auto">
       <div class="mb-6 flex justify-center">
@@ -30,7 +30,7 @@ const prefillNik = Astro.url.searchParams.get('nik') ?? '';
         >
           <img
             src={branding.logoUrl}
-            alt={`Perumahan ${complexName}`}
+            alt={complexTitle}
             width="240"
             height="120"
             fetchpriority="high"
