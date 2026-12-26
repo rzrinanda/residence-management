@@ -17,6 +17,9 @@ import {
   paginateArray,
   parsePageNumber,
   parsePageSize,
+  parseSortKey,
+  sortBillItems,
+  type BillSortKey,
 } from '../../lib/pagination';
 import { createSupabaseServerClient } from '../../lib/supabase';
 
@@ -32,7 +35,15 @@ const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
 const now = new Date();
 const year = Number.parseInt(Astro.url.searchParams.get('year') ?? String(now.getFullYear()), 10) || now.getFullYear();
 const month = Number.parseInt(Astro.url.searchParams.get('month') ?? String(now.getMonth() + 1), 10) || now.getMonth() + 1;
+const BILL_SORTS: readonly BillSortKey[] = [
+  'unit_asc',
+  'unit_desc',
+  'total_desc',
+  'total_asc',
+  'status_asc',
+];
 const statusFilter = Astro.url.searchParams.get('status') ?? 'all';
+const billSortKey = parseSortKey(Astro.url.searchParams.get('sort'), BILL_SORTS, 'unit_asc');
 const billPageSize = parsePageSize(Astro.url.searchParams.get('per_page'));
 const billRequestedPage = parsePageNumber(Astro.url.searchParams.get('page'));
 const notice = Astro.url.searchParams.get('notice') ?? '';
@@ -236,13 +247,15 @@ const bankSummary =
     .map((b) => `${b.bank_name} ${b.account_number} a.n. ${b.account_holder}`)
     .join(' / ') || 'Lihat di menu Pembayaran portal warga';
 const paymentUrl = `${Astro.url.origin}/pembayaran`;
-const pagedBills = paginateArray(bills, billRequestedPage, billPageSize);
+const sortedBills = sortBillItems(bills, billSortKey);
+const pagedBills = paginateArray(sortedBills, billRequestedPage, billPageSize);
 
 function billPageHref(targetPage: number): string {
   const qs = new URLSearchParams();
   qs.set('month', String(month));
   qs.set('year', String(year));
   if (statusFilter !== 'all') qs.set('status', statusFilter);
+  if (billSortKey !== 'unit_asc') qs.set('sort', billSortKey);
   if (billPageSize !== 10) qs.set('per_page', String(billPageSize));
   if (targetPage > 1) qs.set('page', String(targetPage));
   return `/admin/tagihan?${qs.toString()}#period-bills-heading`;
@@ -551,6 +564,14 @@ function billPageHref(targetPage: number): string {
               <option value="pending_verification" selected={statusFilter === 'pending_verification'}>Menunggu</option>
               <option value="paid" selected={statusFilter === 'paid'}>Lunas</option>
               <option value="rejected" selected={statusFilter === 'rejected'}>Ditolak</option>
+            </select>
+            <label for="f-sort" class="visually-hidden">Urutkan</label>
+            <select id="f-sort" name="sort" class="text-sm">
+              <option value="unit_asc" selected={billSortKey === 'unit_asc'}>Unit A - Z</option>
+              <option value="unit_desc" selected={billSortKey === 'unit_desc'}>Unit Z - A</option>
+              <option value="total_desc" selected={billSortKey === 'total_desc'}>Total Tertinggi</option>
+              <option value="total_asc" selected={billSortKey === 'total_asc'}>Total Terendah</option>
+              <option value="status_asc" selected={billSortKey === 'status_asc'}>Belum Bayar Dulu</option>
             </select>
             <label for="f-per-page" class="visually-hidden">Baris per halaman</label>
             <select id="f-per-page" name="per_page" class="text-sm">

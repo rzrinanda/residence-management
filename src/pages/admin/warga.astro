@@ -7,6 +7,9 @@ import {
   paginateArray,
   parsePageNumber,
   parsePageSize,
+  parseSortKey,
+  sortWargaItems,
+  type WargaSortKey,
 } from '../../lib/pagination';
 import { evaluateProfileCompleteness } from '../../lib/profile-completeness';
 import { createSupabaseServerClient } from '../../lib/supabase';
@@ -22,8 +25,16 @@ if (!isAdminRole(session.profile.role)) {
 
 const adminUsername = session.profile.username || 'admin';
 const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
+const WARGA_SORTS: readonly WargaSortKey[] = [
+  'unit_asc',
+  'unit_desc',
+  'completeness_desc',
+  'completeness_asc',
+  'name_asc',
+];
 const completenessFilter = Astro.url.searchParams.get('kelengkapan') ?? 'all';
 const searchQ = (Astro.url.searchParams.get('q') ?? '').trim().toLowerCase();
+const sortKey = parseSortKey(Astro.url.searchParams.get('sort'), WARGA_SORTS, 'unit_asc');
 const pageSize = parsePageSize(Astro.url.searchParams.get('per_page'));
 const requestedPage = parsePageNumber(Astro.url.searchParams.get('page'));
 const notice = Astro.url.searchParams.get('notice') ?? '';
@@ -104,16 +115,21 @@ const filteredResidents = enrichedResidents.filter((r) => {
   return true;
 });
 
-const paged = paginateArray(filteredResidents, requestedPage, pageSize);
+const sortedResidents = sortWargaItems(filteredResidents, sortKey);
+const paged = paginateArray(sortedResidents, requestedPage, pageSize);
 
-function wargaHref(overrides: Partial<{ kelengkapan: string; q: string; per_page: number; page: number }>): string {
+function wargaHref(
+  overrides: Partial<{ kelengkapan: string; q: string; sort: WargaSortKey; per_page: number; page: number }>,
+): string {
   const qs = new URLSearchParams();
   const k = overrides.kelengkapan ?? completenessFilter;
   const qVal = overrides.q ?? searchQ;
+  const sVal = overrides.sort ?? sortKey;
   const sz = overrides.per_page ?? pageSize;
   const pg = overrides.page ?? 1;
   if (k && k !== 'all') qs.set('kelengkapan', k);
   if (qVal) qs.set('q', qVal);
+  if (sVal !== 'unit_asc') qs.set('sort', sVal);
   if (sz !== 10) qs.set('per_page', String(sz));
   if (pg > 1) qs.set('page', String(pg));
   const str = qs.toString();
@@ -197,11 +213,21 @@ function wargaHref(overrides: Partial<{ kelengkapan: string; q: string; per_page
 
       <form action="/admin/warga" method="GET" class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end pt-2 border-t border-brand-stone/40">
         {completenessFilter !== 'all' && <input type="hidden" name="kelengkapan" value={completenessFilter} />}
-        <div class="sm:col-span-6">
+        <div class="sm:col-span-4">
           <label for="warga-q" class="block text-xs font-bold text-brand-pine mb-1">Cari Unit atau Nama KK</label>
           <input id="warga-q" name="q" type="search" value={searchQ} placeholder="Contoh: D1 No 2 atau Budi" class="w-full" />
         </div>
         <div class="sm:col-span-3">
+          <label for="warga-sort" class="block text-xs font-bold text-brand-pine mb-1">Urutkan</label>
+          <select id="warga-sort" name="sort" class="w-full">
+            <option value="unit_asc" selected={sortKey === 'unit_asc'}>Unit A - Z</option>
+            <option value="unit_desc" selected={sortKey === 'unit_desc'}>Unit Z - A</option>
+            <option value="completeness_desc" selected={sortKey === 'completeness_desc'}>Paling Lengkap</option>
+            <option value="completeness_asc" selected={sortKey === 'completeness_asc'}>Paling Kurang</option>
+            <option value="name_asc" selected={sortKey === 'name_asc'}>Nama A - Z</option>
+          </select>
+        </div>
+        <div class="sm:col-span-2">
           <label for="warga-per-page" class="block text-xs font-bold text-brand-pine mb-1">Tampilkan</label>
           <select id="warga-per-page" name="per_page" class="w-full">
             {ALLOWED_PAGE_SIZES.map((sz) => (
@@ -216,7 +242,7 @@ function wargaHref(overrides: Partial<{ kelengkapan: string; q: string; per_page
           >
             Terapkan
           </button>
-          {(searchQ || completenessFilter !== 'all' || pageSize !== 10) && (
+          {(searchQ || completenessFilter !== 'all' || sortKey !== 'unit_asc' || pageSize !== 10) && (
             <a
               href="/admin/warga"
               class="inline-flex items-center justify-center min-h-[48px] px-3 py-2 rounded-control border border-brand-stone text-xs font-bold text-brand-pine hover:bg-brand-cream"

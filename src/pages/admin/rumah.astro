@@ -1,6 +1,13 @@
 ---
 import { isAdminRole } from '../../lib/auth';
 import AppShell from '../../layouts/AppShell.astro';
+import {
+  ALLOWED_PAGE_SIZES,
+  parsePageNumber,
+  parsePageSize,
+  parseSortKey,
+  type HouseSortKey,
+} from '../../lib/pagination';
 import { createSupabaseServerClient } from '../../lib/supabase';
 import { maskNik } from '../../lib/domain';
 
@@ -13,16 +20,13 @@ if (!isAdminRole(session.profile.role)) {
 }
 
 const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
-const ALLOWED_PAGE_SIZES = [10, 20, 30, 50, 100] as const;
+const HOUSE_SORTS: readonly HouseSortKey[] = ['unit_asc', 'unit_desc', 'status_asc', 'status_desc'];
 const q = (Astro.url.searchParams.get('q') ?? '').trim();
 const statusFilter = Astro.url.searchParams.get('status') ?? 'all';
 const blockFilter = (Astro.url.searchParams.get('block') ?? '').trim().toUpperCase();
-const perPageParam = Number.parseInt(Astro.url.searchParams.get('per_page') ?? '10', 10);
-const pageSize = (ALLOWED_PAGE_SIZES as readonly number[]).includes(perPageParam)
-  ? perPageParam
-  : 10;
-const pageParam = Number.parseInt(Astro.url.searchParams.get('page') ?? '1', 10);
-const page = Number.isFinite(pageParam) && pageParam > 0 ? pageParam : 1;
+const sortKey = parseSortKey(Astro.url.searchParams.get('sort'), HOUSE_SORTS, 'unit_asc');
+const pageSize = parsePageSize(Astro.url.searchParams.get('per_page'));
+const page = parsePageNumber(Astro.url.searchParams.get('page'));
 const from = (page - 1) * pageSize;
 const to = from + pageSize - 1;
 
@@ -53,11 +57,33 @@ if (supabase) {
     .select(
       'id, block, house_number, display_label, status, occupancy_type, head_of_household_id, deactivated_reason, profiles:head_of_household_id(full_name, nik)',
       { count: 'exact' },
-    )
-    .order('block_prefix', { ascending: true })
-    .order('block_num', { ascending: true })
-    .order('house_number', { ascending: true })
-    .range(from, to);
+    );
+
+  if (sortKey === 'unit_desc') {
+    query = query
+      .order('block_prefix', { ascending: false })
+      .order('block_num', { ascending: false })
+      .order('house_number', { ascending: false });
+  } else if (sortKey === 'status_asc') {
+    query = query
+      .order('status', { ascending: true })
+      .order('block_prefix', { ascending: true })
+      .order('block_num', { ascending: true })
+      .order('house_number', { ascending: true });
+  } else if (sortKey === 'status_desc') {
+    query = query
+      .order('status', { ascending: false })
+      .order('block_prefix', { ascending: true })
+      .order('block_num', { ascending: true })
+      .order('house_number', { ascending: true });
+  } else {
+    query = query
+      .order('block_prefix', { ascending: true })
+      .order('block_num', { ascending: true })
+      .order('house_number', { ascending: true });
+  }
+
+  query = query.range(from, to);
 
   if (statusFilter === 'active' || statusFilter === 'inactive') {
     query = query.eq('status', statusFilter);
@@ -112,6 +138,7 @@ const currentReturnQuery = new URLSearchParams(
     q,
     status: statusFilter,
     block: blockFilter,
+    sort: sortKey !== 'unit_asc' ? sortKey : '',
     per_page: pageSize !== 10 ? String(pageSize) : '',
     page: page > 1 ? String(page) : '',
   }).filter(([, val]) => val !== '' && val !== 'all'),
@@ -122,6 +149,7 @@ function pageHref(targetPage: number): string {
   if (q) qs.set('q', q);
   if (statusFilter !== 'all') qs.set('status', statusFilter);
   if (blockFilter) qs.set('block', blockFilter);
+  if (sortKey !== 'unit_asc') qs.set('sort', sortKey);
   if (pageSize !== 10) qs.set('per_page', String(pageSize));
   if (targetPage > 1) qs.set('page', String(targetPage));
   const str = qs.toString();
@@ -176,7 +204,7 @@ function pageHref(targetPage: number): string {
     <!-- Filter & Search Bar -->
     <search class="bg-white border border-brand-stone/70 rounded-card p-4">
       <form action="/admin/rumah" method="GET" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
-        <div class="lg:col-span-4">
+        <div class="lg:col-span-3">
           <label for="search-house" class="block text-xs font-bold text-brand-pine mb-1">
             Cari Nomor Rumah
           </label>
@@ -216,13 +244,25 @@ function pageHref(targetPage: number): string {
         </div>
 
         <div class="lg:col-span-2">
+          <label for="filter-sort" class="block text-xs font-bold text-brand-pine mb-1">
+            Urutkan
+          </label>
+          <select id="filter-sort" name="sort" class="w-full">
+            <option value="unit_asc" selected={sortKey === 'unit_asc'}>Unit A - Z</option>
+            <option value="unit_desc" selected={sortKey === 'unit_desc'}>Unit Z - A</option>
+            <option value="status_asc" selected={sortKey === 'status_asc'}>Aktif Dulu</option>
+            <option value="status_desc" selected={sortKey === 'status_desc'}>Nonaktif Dulu</option>
+          </select>
+        </div>
+
+        <div class="lg:col-span-1">
           <label for="filter-per-page" class="block text-xs font-bold text-brand-pine mb-1">
-            Tampilkan
+            Per Hal
           </label>
           <select id="filter-per-page" name="per_page" class="w-full">
             {ALLOWED_PAGE_SIZES.map((sz) => (
               <option value={sz} selected={pageSize === sz}>
-                {sz} baris
+                {sz}
               </option>
             ))}
           </select>
@@ -235,7 +275,7 @@ function pageHref(targetPage: number): string {
           >
             Filter
           </button>
-          {(q || statusFilter !== 'all' || blockFilter || pageSize !== 10) && (
+          {(q || statusFilter !== 'all' || blockFilter || sortKey !== 'unit_asc' || pageSize !== 10) && (
             <a
               href="/admin/rumah"
               class="inline-flex items-center justify-center min-h-[48px] px-3 py-2 rounded-control border border-brand-stone text-brand-pine font-semibold text-sm hover:bg-brand-cream"

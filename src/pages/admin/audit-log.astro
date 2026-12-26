@@ -6,7 +6,13 @@ import {
   AUDIT_TABLE_LABELS,
   formatAuditTimestampMs,
 } from '../../lib/menu-config';
-import { ALLOWED_PAGE_SIZES, parsePageNumber, parsePageSize } from '../../lib/pagination';
+import {
+  ALLOWED_PAGE_SIZES,
+  parsePageNumber,
+  parsePageSize,
+  parseSortKey,
+  type AuditSortKey,
+} from '../../lib/pagination';
 import { createSupabaseServerClient } from '../../lib/supabase';
 
 const { session } = Astro.locals;
@@ -19,12 +25,13 @@ if (!isSuperAdminRole(session.profile.role)) {
 
 const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
 
+const AUDIT_SORTS: readonly AuditSortKey[] = ['newest', 'oldest', 'table_asc', 'actor_asc'];
 const pageSize = parsePageSize(Astro.url.searchParams.get('per_page'));
 const page = parsePageNumber(Astro.url.searchParams.get('page'));
 const tableFilter = (Astro.url.searchParams.get('table') ?? 'all').trim();
 const opFilter = (Astro.url.searchParams.get('op') ?? 'all').trim();
 const actorSearch = (Astro.url.searchParams.get('q') ?? '').trim().slice(0, 80);
-const sortDir = Astro.url.searchParams.get('sort') === 'oldest' ? 'oldest' : 'newest';
+const sortDir = parseSortKey(Astro.url.searchParams.get('sort'), AUDIT_SORTS, 'newest');
 
 interface AuditLogRow {
   id: string;
@@ -62,9 +69,17 @@ if (supabase) {
   const from = (page - 1) * pageSize;
   const to = from + pageSize - 1;
 
-  const { data, count } = await query
-    .order('occurred_at', { ascending: sortDir === 'oldest' })
-    .range(from, to);
+  if (sortDir === 'oldest') {
+    query = query.order('occurred_at', { ascending: true });
+  } else if (sortDir === 'table_asc') {
+    query = query.order('table_name', { ascending: true }).order('occurred_at', { ascending: false });
+  } else if (sortDir === 'actor_asc') {
+    query = query.order('actor_name', { ascending: true }).order('occurred_at', { ascending: false });
+  } else {
+    query = query.order('occurred_at', { ascending: false });
+  }
+
+  const { data, count } = await query.range(from, to);
 
   if (data) logs = data as AuditLogRow[];
   totalCount = count ?? 0;
@@ -163,6 +178,8 @@ function summarizeChangedFields(row: AuditLogRow): string {
           <select id="al-sort" name="sort" class="w-full text-sm">
             <option value="newest" selected={sortDir === 'newest'}>Terbaru</option>
             <option value="oldest" selected={sortDir === 'oldest'}>Terlama</option>
+            <option value="table_asc" selected={sortDir === 'table_asc'}>Tabel A - Z</option>
+            <option value="actor_asc" selected={sortDir === 'actor_asc'}>Pelaku A - Z</option>
           </select>
         </div>
 
