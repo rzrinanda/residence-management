@@ -52,5 +52,18 @@ export const onRequest = defineMiddleware(async (context, next) => {
     return context.redirect(`${fallback}?error=${msg}`);
   }
 
-  return next();
+  const response = await next();
+
+  // Attach baseline HTTP security headers to every response
+  response.headers.set('X-Content-Type-Options', 'nosniff');
+  response.headers.set('X-Frame-Options', 'DENY');
+  response.headers.set('Referrer-Policy', 'no-referrer');
+  response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+
+  // Prevent caching of authenticated HTML pages and API responses containing sensitive PII/financial data
+  if (role && !response.headers.has('Cache-Control')) {
+    response.headers.set('Cache-Control', 'private, no-store, max-age=0');
+  }
+
+  return response;
 });

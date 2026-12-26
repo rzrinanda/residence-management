@@ -2,7 +2,7 @@ import { isAdminRole } from '../../../lib/auth';
 import type { APIRoute } from 'astro';
 import { getWibTodayIso, isSameOriginPost, isValidIsoDate } from '../../../lib/domain';
 import { EXPENSE_CATEGORIES } from '../../../lib/finance';
-import { uploadPublicMediaImage } from '../../../lib/media';
+import { deleteStorageObjectSafe, uploadPrivateMediaImage } from '../../../lib/media';
 import { createSupabaseServerClient } from '../../../lib/supabase';
 
 function redirectKeuangan(params: Record<string, string>): Response {
@@ -50,7 +50,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
     let receiptUrl: string | null = null;
     const receiptFile = form.get('receipt_file');
     if (receiptFile instanceof File && receiptFile.size > 0) {
-      const uploaded = await uploadPublicMediaImage(supabase, receiptFile, 'announcements');
+      const uploaded = await uploadPrivateMediaImage(supabase, receiptFile, 'expenses');
       if (uploaded.error) {
         return redirectKeuangan({ error: uploaded.error });
       }
@@ -78,9 +78,17 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
     if (!id) {
       return redirectKeuangan({ error: 'ID pengeluaran tidak valid.' });
     }
+    const { data: existingExp } = await supabase
+      .from('expenses')
+      .select('receipt_image_url')
+      .eq('id', id)
+      .maybeSingle();
     const { error } = await supabase.from('expenses').delete().eq('id', id);
     if (error) {
       return redirectKeuangan({ error: 'Gagal menghapus catatan pengeluaran.' });
+    }
+    if (existingExp?.receipt_image_url) {
+      await deleteStorageObjectSafe(supabase, existingExp.receipt_image_url as string);
     }
     return redirectKeuangan({ notice: 'Catatan pengeluaran dihapus.' });
   }

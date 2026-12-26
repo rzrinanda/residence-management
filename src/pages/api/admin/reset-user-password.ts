@@ -2,6 +2,11 @@ import { isAdminRole } from '../../../lib/auth';
 import type { APIRoute } from 'astro';
 import { randomBytes } from 'node:crypto';
 import {
+  ACTIVATION_TTL_MS,
+  generateActivationCode,
+  hashActivationCode,
+} from '../../../lib/activation-token';
+import {
   isSameOriginPost,
   maskNik,
   verifyAdminUsernameConfirmation,
@@ -104,8 +109,12 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
     });
   }
 
-  // 2. Move registration_requests to approved_awaiting_password so user sets a new password via /daftar
+  // 2. Move registration_requests to approved_awaiting_password with a one-time 24h activation code
   const nowIso = new Date().toISOString();
+  const activationCode = generateActivationCode();
+  const activationTokenHash = hashActivationCode(activationCode);
+  const activationExpiresAt = new Date(Date.now() + ACTIVATION_TTL_MS).toISOString();
+
   const { data: existingReg } = await admin
     .from('registration_requests')
     .select('id')
@@ -122,6 +131,8 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
         auth_user_id: targetUserId,
         approved_by: session.profile.id,
         approved_at: nowIso,
+        activation_token_hash: activationTokenHash,
+        activation_expires_at: activationExpiresAt,
         rejection_reason: null,
       })
       .eq('id', existingReg.id);
@@ -141,6 +152,8 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
       auth_user_id: targetUserId,
       approved_by: session.profile.id,
       approved_at: nowIso,
+      activation_token_hash: activationTokenHash,
+      activation_expires_at: activationExpiresAt,
     });
 
     if (regInsErr) {
@@ -172,6 +185,6 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
   }
 
   return redirectWarga({
-    notice: `Password untuk ${targetProfile.full_name || 'Warga'} (${house.display_label}) berhasil direset. Minta warga membuka halaman Daftar / Aktivasi Warga lalu masukkan Nomor KTP dan Nomor Rumah untuk membuat password baru.`,
+    notice: `Password untuk ${targetProfile.full_name || 'Warga'} (${house.display_label}) berhasil direset. Berikan Kode Aktivasi sekali pakai ini kepada warga (berlaku 24 jam): ${activationCode}`,
   });
 };

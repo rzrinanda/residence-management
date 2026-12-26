@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { verifyActivationCode } from '../../../lib/activation-token';
 import {
   activatePasswordSchema,
   isSameOriginPost,
@@ -36,6 +37,7 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
   }
 
   const form = await request.formData();
+  const activationCode = String(form.get('activation_code') ?? '').trim();
   const parsed = activatePasswordSchema.safeParse({
     nik: String(form.get('nik') ?? ''),
     houseCode: String(form.get('house_code') ?? ''),
@@ -48,7 +50,6 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
       status: 'error',
       step: 'password',
       message: parsed.error.issues[0]?.message ?? 'Password tidak valid.',
-      nik: String(form.get('nik') ?? ''),
       house: String(form.get('house_code') ?? ''),
     });
   }
@@ -59,7 +60,6 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
     return redirectDaftar({
       status: 'error',
       message: 'Format nomor rumah tidak valid.',
-      nik,
       house: houseCode,
     });
   }
@@ -75,7 +75,6 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
     return redirectDaftar({
       status: 'error',
       message: 'Unit rumah tidak ditemukan.',
-      nik,
       house: parsedHouse.displayLabel,
     });
   }
@@ -83,7 +82,9 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
   // Strictly require status = approved_awaiting_password so active accounts can never be hijacked
   const { data: regReq } = await admin
     .from('registration_requests')
-    .select('id, nik, house_id, applicant_name, status, auth_user_id, member_role')
+    .select(
+      'id, nik, house_id, applicant_name, status, auth_user_id, member_role, activation_token_hash, activation_expires_at',
+    )
     .eq('nik', nik)
     .eq('house_id', house.id)
     .eq('status', 'approved_awaiting_password')
@@ -93,10 +94,60 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
     return redirectDaftar({
       status: 'error',
       message: 'Pendaftaran belum disetujui Admin atau akun sudah aktif. Silakan cek status terlebih dahulu.',
-      nik,
       house: house.display_label,
     });
   }
+
+  // Enforce one-time activation code verification whenever a token hash was issued on approval/reset
+  if (regReq.activation_token_hash) {
+    const validCode = verifyActivationCode(
+      activationCode,
+      regReq.activation_token_hash as string,
+      regReq.activation_expires_at as string | null,
+    );
+    if (!validCode) {
+      return redirectDaftar({
+        status: 'error',
+        step: 'password',
+        message: 'Kode Aktivasi tidak valid atau sudah kedaluwarsa. Minta kode baru dari Admin.',
+        house: house.display_label,
+      });
+    }
+  }
+
+  // Atomically claim the approved_awaiting_password row before mutating Auth to prevent race conditions
+  const { data: claimedReg, error: claimErr } = await admin
+    .from('registration_requests')
+    .update({
+      status: 'active',
+      activation_token_hash: null,
+      activation_expires_at: null,
+      activated_at: new Date().toISOString(),
+    })
+    .eq('id', regReq.id)
+    .eq('status', 'approved_awaiting_password')
+    .select('id')
+    .maybeSingle();
+
+  if (claimErr || !claimedReg) {
+    return redirectDaftar({
+      status: 'error',
+      message: 'Pendaftaran sudah diaktifkan sebelumnya. Silakan masuk di halaman Login.',
+      house: house.display_label,
+    });
+  }
+
+  const rollbackClaim = async () => {
+    await admin
+      .from('registration_requests')
+      .update({
+        status: 'approved_awaiting_password',
+        activation_token_hash: regReq.activation_token_hash,
+        activation_expires_at: regReq.activation_expires_at,
+        activated_at: null,
+      })
+      .eq('id', regReq.id);
+  };
 
   const internalEmail = nikToInternalEmail(nik, internalEmailDomain);
   let authUserId = regReq.auth_user_id as string | null;
@@ -108,11 +159,11 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
       email_confirm: true,
     });
     if (updAuthErr) {
+      await rollbackClaim();
       return redirectDaftar({
         status: 'error',
         step: 'password',
         message: 'Gagal memperbarui password akun. Coba lagi.',
-        nik,
         house: house.display_label,
       });
     }
@@ -126,11 +177,11 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
     });
 
     if (createAuthErr || !createdAuth.user) {
+      await rollbackClaim();
       return redirectDaftar({
         status: 'error',
         step: 'password',
         message: 'Gagal mengaktifkan akun login. Hubungi Admin jika masalah berlanjut.',
-        nik,
         house: house.display_label,
       });
     }
@@ -147,11 +198,11 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
     });
 
     if (profErr) {
+      await rollbackClaim();
       return redirectDaftar({
         status: 'error',
         step: 'password',
         message: 'Gagal menyimpan profil warga. Hubungi Admin.',
-        nik,
         house: house.display_label,
       });
     }
@@ -167,11 +218,11 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
           .eq('id', house.id);
 
         if (houseLinkErr) {
+          await rollbackClaim();
           return redirectDaftar({
             status: 'error',
             step: 'password',
             message: 'Unit rumah sudah ditautkan ke Kepala Keluarga lain. Hubungi Admin.',
-            nik,
             house: house.display_label,
           });
         }
@@ -186,17 +237,14 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
       },
       { onConflict: 'user_id' },
     );
+
+    await admin
+      .from('registration_requests')
+      .update({ auth_user_id: authUserId })
+      .eq('id', regReq.id);
   }
 
-  // Mark registration active
-  await admin
-    .from('registration_requests')
-    .update({
-      status: 'active',
-      auth_user_id: authUserId,
-      activated_at: new Date().toISOString(),
-    })
-    .eq('id', regReq.id);
+  cookies.delete('gvub_reg_ctx', { path: '/daftar' });
 
   // Automatically sign the resident in and redirect straight to Home
   const { error: signInErr } = await serverSupabase.auth.signInWithPassword({
@@ -208,7 +256,7 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
     return new Response(null, {
       status: 303,
       headers: {
-        Location: `/login?status=activated&nik=${encodeURIComponent(nik)}`,
+        Location: '/login?status=activated',
       },
     });
   }

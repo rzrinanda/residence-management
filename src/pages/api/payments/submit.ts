@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro';
 import { parseTransferDateTimeInput } from '../../../lib/billing';
 import { isSameOriginPost } from '../../../lib/domain';
+import { validateMediaMagicBytes } from '../../../lib/media';
 import { createSupabaseServerClient } from '../../../lib/supabase';
 
 const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -70,6 +71,12 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
   const ext = proofFile.type === 'image/png' ? 'png' : proofFile.type === 'image/webp' ? 'webp' : 'jpg';
   const storagePath = `${house.id}/proof-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
   const buffer = new Uint8Array(await proofFile.arrayBuffer());
+
+  if (!validateMediaMagicBytes(buffer, proofFile.type)) {
+    return redirectPembayaran({
+      error: 'Isi file bukti transfer tidak valid atau tidak sesuai dengan format JPG, PNG, atau WebP.',
+    });
+  }
 
   const { error: uploadErr } = await supabase.storage
     .from('payment-proofs')

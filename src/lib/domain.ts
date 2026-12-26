@@ -320,17 +320,18 @@ export function verifyAdminUsernameConfirmation(
 
 export function isSameOriginPost(request: Request, url: URL): boolean {
   const origin = request.headers.get('origin');
-  if (!origin) {
-    // Allow direct same-origin form posts where some legacy browsers omit Origin on same-origin POST
-    const referer = request.headers.get('referer');
-    if (!referer) return true;
-    try {
-      return new URL(referer).origin === url.origin;
-    } catch {
-      return false;
-    }
+  if (origin) {
+    return origin === url.origin;
   }
-  return origin === url.origin;
+  const referer = request.headers.get('referer');
+  if (!referer) {
+    return false;
+  }
+  try {
+    return new URL(referer).origin === url.origin;
+  } catch {
+    return false;
+  }
 }
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;

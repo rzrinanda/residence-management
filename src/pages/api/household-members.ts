@@ -1,4 +1,9 @@
 import type { APIRoute } from 'astro';
+import {
+  ACTIVATION_TTL_MS,
+  generateActivationCode,
+  hashActivationCode,
+} from '../../lib/activation-token';
 import { isSameOriginPost, isValidNik, sanitizeNik } from '../../lib/domain';
 import { recordResidentChangeLog } from '../../lib/history';
 import { createSupabaseAdminClient, createSupabaseServerClient } from '../../lib/supabase';
@@ -172,7 +177,11 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
       });
     }
 
-    // Insert approved_awaiting_password so the new member can immediately go to /daftar and set their password
+    // Insert approved_awaiting_password with a one-time 24h activation code
+    const activationCode = generateActivationCode();
+    const activationTokenHash = hashActivationCode(activationCode);
+    const activationExpiresAt = new Date(Date.now() + ACTIVATION_TTL_MS).toISOString();
+
     const { error: insErr } = await admin.from('registration_requests').insert({
       nik: member.nik,
       house_id: house.id,
@@ -180,6 +189,8 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
       member_role: 'member',
       status: 'approved_awaiting_password',
       approved_at: new Date().toISOString(),
+      activation_token_hash: activationTokenHash,
+      activation_expires_at: activationExpiresAt,
     });
 
     if (insErr) {
@@ -196,7 +207,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
     });
 
     return redirectProfil({
-      notice: `${member.full_name} berhasil ditambahkan sebagai user rumah ${house.display_label}. Minta yang bersangkutan membuka halaman Daftar Warga lalu memasukkan Nomor KTP dan Nomor Rumah untuk membuat password.`,
+      notice: `${member.full_name} berhasil ditambahkan sebagai user rumah ${house.display_label}. Berikan Kode Aktivasi sekali pakai ini (berlaku 24 jam): ${activationCode}`,
     });
   }
 

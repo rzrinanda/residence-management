@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro';
 import { isAdminRole } from '../../../lib/auth';
 import { isSameOriginPost } from '../../../lib/domain';
+import { deleteStorageObjectSafe } from '../../../lib/media';
 import { createSupabaseAdminClient } from '../../../lib/supabase';
 
 function redirectApproval(params: Record<string, string>): Response {
@@ -37,7 +38,7 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
 
   const { data: targetRow, error: fetchErr } = await admin
     .from('profiles')
-    .select('id, full_name, pending_avatar_url, avatar_status')
+    .select('id, full_name, avatar_url, pending_avatar_url, avatar_status')
     .eq('id', targetProfileId)
     .maybeSingle();
 
@@ -69,6 +70,10 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
       return redirectApproval({ error: `Gagal menolak foto: ${rejErr.message}` });
     }
 
+    if (targetRow.pending_avatar_url) {
+      await deleteStorageObjectSafe(admin, targetRow.pending_avatar_url as string);
+    }
+
     return redirectApproval({
       notice: `Foto Kepala Keluarga ${targetRow.full_name || 'warga'} ditolak dengan alasan: "${rejectionReason}". Warga dapat mengunggah ulang.`,
     });
@@ -94,6 +99,10 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
 
   if (appErr) {
     return redirectApproval({ error: `Gagal menyetujui foto: ${appErr.message}` });
+  }
+
+  if (targetRow.avatar_url && targetRow.avatar_url !== pendingUrl) {
+    await deleteStorageObjectSafe(admin, targetRow.avatar_url as string);
   }
 
   return redirectApproval({

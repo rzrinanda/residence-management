@@ -1,7 +1,11 @@
 import { isAdminRole } from '../../../lib/auth';
 import type { APIRoute } from 'astro';
 import { isSameOriginPost } from '../../../lib/domain';
-import { uploadPublicMediaImage, uploadPublicMediaVideo } from '../../../lib/media';
+import {
+  deleteStorageObjectSafe,
+  uploadPrivateMediaImage,
+  uploadPrivateMediaVideo,
+} from '../../../lib/media';
 import { createSupabaseServerClient } from '../../../lib/supabase';
 
 function redirectBerita(params: Record<string, string>): Response {
@@ -48,7 +52,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
     let imageUrl: string | null = null;
     const imageFile = form.get('image_file');
     if (imageFile instanceof File && imageFile.size > 0) {
-      const uploaded = await uploadPublicMediaImage(supabase, imageFile, 'announcements');
+      const uploaded = await uploadPrivateMediaImage(supabase, imageFile, 'announcements');
       if (uploaded.error) {
         return redirectBerita({ error: uploaded.error });
       }
@@ -58,7 +62,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
     let videoUrl: string | null = null;
     const videoFile = form.get('video_file');
     if (videoFile instanceof File && videoFile.size > 0) {
-      const uploadedVid = await uploadPublicMediaVideo(supabase, videoFile, 'announcements');
+      const uploadedVid = await uploadPrivateMediaVideo(supabase, videoFile, 'announcements');
       if (uploadedVid.error) {
         return redirectBerita({ error: uploadedVid.error });
       }
@@ -119,10 +123,19 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
   }
 
   if (action === 'delete') {
+    const { data: existingAnn } = await supabase
+      .from('announcements')
+      .select('image_url, video_url')
+      .eq('id', id)
+      .maybeSingle();
     const { error } = await supabase.from('announcements').delete().eq('id', id);
     if (error) {
       return redirectBerita({ error: 'Gagal menghapus berita.' });
     }
+    await Promise.all([
+      deleteStorageObjectSafe(supabase, existingAnn?.image_url as string | null | undefined),
+      deleteStorageObjectSafe(supabase, existingAnn?.video_url as string | null | undefined),
+    ]);
     return redirectBerita({ notice: 'Berita berhasil dihapus.' });
   }
 

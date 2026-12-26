@@ -17,8 +17,19 @@ const bgStyle = branding.loginBgUrl
 const statusParam = Astro.url.searchParams.get('status') ?? '';
 const stepParam = Astro.url.searchParams.get('step') ?? '';
 const messageParam = Astro.url.searchParams.get('message') ?? '';
-const nikParam = Astro.url.searchParams.get('nik') ?? '';
-const houseParam = Astro.url.searchParams.get('house') ?? '';
+let nikParam = Astro.url.searchParams.get('nik') ?? '';
+let houseParam = Astro.url.searchParams.get('house') ?? '';
+
+const regCtxRaw = Astro.cookies.get('gvub_reg_ctx')?.value;
+if (regCtxRaw) {
+  try {
+    const parsedCtx = JSON.parse(regCtxRaw) as { nik?: string; house?: string };
+    if (!nikParam && typeof parsedCtx.nik === 'string') nikParam = parsedCtx.nik;
+    if (!houseParam && typeof parsedCtx.house === 'string') houseParam = parsedCtx.house;
+  } catch {
+    // ignore malformed cookie
+  }
+}
 
 // Group master houses by block for a clean, structured 2-step Block + Number selector
 const housesByBlock: Record<string, Array<{ num: number; label: string }>> = {};
@@ -58,6 +69,7 @@ const initialLabel =
 
 // Verify server-side before rendering password step so URL tampering never reveals password setup
 let showPasswordStep = false;
+let requiresActivationCode = false;
 let verifiedHouseLabel = houseParam;
 
 if (stepParam === 'password' && nikParam && houseParam && admin) {
@@ -80,7 +92,7 @@ if (stepParam === 'password' && nikParam && houseParam && admin) {
   if (houseRow) {
     const { data: regRow } = await admin
       .from('registration_requests')
-      .select('id')
+      .select('id, activation_token_hash')
       .eq('nik', nikParam.replace(/\D/g, ''))
       .eq('house_id', houseRow.id)
       .eq('status', 'approved_awaiting_password')
@@ -88,6 +100,7 @@ if (stepParam === 'password' && nikParam && houseParam && admin) {
 
     if (regRow) {
       showPasswordStep = true;
+      requiresActivationCode = Boolean(regRow.activation_token_hash);
       verifiedHouseLabel = houseRow.display_label;
     }
   }
@@ -182,7 +195,7 @@ if (stepParam === 'password' && nikParam && houseParam && admin) {
               <p class="font-bold">Akun Sudah Aktif</p>
               <p class="mt-1">{messageParam}</p>
               <a
-                href={`/login?nik=${encodeURIComponent(nikParam)}`}
+                href="/login"
                 class="inline-flex items-center justify-center mt-3 min-h-[44px] px-4 py-2 rounded-control bg-brand-forest text-white font-bold text-sm"
               >
                 Lanjut ke Halaman Login
@@ -219,6 +232,30 @@ if (stepParam === 'password' && nikParam && houseParam && admin) {
                   <span class="font-bold text-brand-pine">{verifiedHouseLabel}</span>
                 </div>
               </div>
+
+              {
+                requiresActivationCode && (
+                  <div>
+                    <label for="activation-code" class="block text-sm font-bold text-brand-pine mb-1">
+                      Kode Aktivasi dari Admin <span aria-hidden="true" class="text-brand-terracotta">*</span>
+                    </label>
+                    <p id="activation-code-hint" class="text-xs text-brand-muted mb-1.5">
+                      Masukkan kode aktivasi 8 karakter sekali pakai yang diberikan Admin atau Kepala Keluarga.
+                    </p>
+                    <input
+                      id="activation-code"
+                      name="activation_code"
+                      type="text"
+                      autocomplete="one-time-code"
+                      required
+                      maxlength="16"
+                      placeholder="Contoh: ABCD-1234"
+                      aria-describedby="activation-code-hint"
+                      class="w-full uppercase tracking-wider font-mono"
+                    />
+                  </div>
+                )
+              }
 
               <div>
                 <div class="flex items-center justify-between gap-2 mb-1">

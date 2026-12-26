@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { getContentTypeFromPath } from '../../../lib/media';
 import { createSupabaseServerClient } from '../../../lib/supabase';
 
 export const GET: APIRoute = async ({ params, request, cookies, locals }) => {
@@ -16,31 +17,37 @@ export const GET: APIRoute = async ({ params, request, cookies, locals }) => {
     return new Response('Konfigurasi server belum siap.', { status: 500 });
   }
 
-  // RLS enforces that only the house's Head of Household or Admin can read this row
+  // RLS enforces that only the house's members or Admin can read this row
   const { data: doc, error } = await supabase
     .from('resident_documents')
-    .select('storage_path')
+    .select('storage_path, mime_type')
     .eq('id', docId)
     .maybeSingle();
 
-  if (error || !doc) {
+  if (error || !doc?.storage_path) {
     return new Response('Dokumen tidak ditemukan atau Anda tidak memiliki izin akses.', { status: 404 });
   }
 
-  // Generate short-lived 5-minute Signed URL from private bucket
-  const { data: signed, error: signErr } = await supabase.storage
+  // Stream binary directly through the authenticated server instead of redirecting to a Signed URL
+  const { data: blob, error: dlErr } = await supabase.storage
     .from('resident-documents')
-    .createSignedUrl(doc.storage_path as string, 300);
+    .download(doc.storage_path as string);
 
-  if (signErr || !signed?.signedUrl) {
-    return new Response('Gagal membuat tautan pratinjau sementara.', { status: 500 });
+  if (dlErr || !blob) {
+    return new Response('Gagal memuat dokumen privat.', { status: 500 });
   }
 
-  return new Response(null, {
-    status: 302,
+  const contentType = getContentTypeFromPath(doc.storage_path as string);
+  const buffer = await blob.arrayBuffer();
+
+  return new Response(buffer, {
+    status: 200,
     headers: {
-      Location: signed.signedUrl,
-      'Cache-Control': 'no-store, max-age=0',
+      'Content-Type': contentType,
+      'Content-Disposition': 'inline',
+      'Cache-Control': 'private, no-store, max-age=0',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
     },
   });
 };

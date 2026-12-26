@@ -147,7 +147,6 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
   if (!isValidNik(nik)) {
     return redirectTo('/login', {
       error: 'Nomor KTP harus terdiri dari tepat 16 angka.',
-      nik: rawNik,
     });
   }
 
@@ -161,7 +160,6 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
       error: isRateLimited
         ? 'Server autentikasi sedang padat karena banyak warga masuk bersamaan. Silakan tunggu beberapa detik lalu coba lagi.'
         : 'Nomor KTP atau Password tidak sesuai. Jika baru mendaftar, selesaikan aktivasi di halaman Daftar.',
-      nik,
     });
   }
 
@@ -186,7 +184,6 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
     await supabase.auth.signOut();
     return redirectTo('/login', {
       error: 'Akun warga belum aktif atau dinonaktifkan. Hubungi Admin pengurus.',
-      nik,
     });
   }
 

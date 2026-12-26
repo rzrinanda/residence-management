@@ -1,5 +1,10 @@
 import { isAdminRole } from '../../../lib/auth';
 import type { APIRoute } from 'astro';
+import {
+  ACTIVATION_TTL_MS,
+  generateActivationCode,
+  hashActivationCode,
+} from '../../../lib/activation-token';
 import { isSameOriginPost } from '../../../lib/domain';
 import { createSupabaseServerClient } from '../../../lib/supabase';
 
@@ -34,12 +39,18 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
   }
 
   if (action === 'approve') {
+    const activationCode = generateActivationCode();
+    const activationTokenHash = hashActivationCode(activationCode);
+    const activationExpiresAt = new Date(Date.now() + ACTIVATION_TTL_MS).toISOString();
+
     const { error } = await supabase
       .from('registration_requests')
       .update({
         status: 'approved_awaiting_password',
         approved_by: locals.session.profile.id,
         approved_at: new Date().toISOString(),
+        activation_token_hash: activationTokenHash,
+        activation_expires_at: activationExpiresAt,
         rejection_reason: '',
       })
       .eq('id', requestId)
@@ -50,8 +61,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
     }
 
     return redirectRegistrations({
-      notice:
-        'Pendaftaran disetujui. Warga kini bisa memasukkan ulang Nomor KTP dan Nomor Rumah di halaman Daftar untuk membuat password.',
+      notice: `Pendaftaran disetujui. Berikan Kode Aktivasi sekali pakai ini kepada warga (berlaku 24 jam): ${activationCode}`,
     });
   }
 
@@ -76,23 +86,9 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
   }
 
   if (action === 'reset_password') {
-    const { error } = await supabase
-      .from('registration_requests')
-      .update({
-        status: 'approved_awaiting_password',
-        approved_by: locals.session.profile.id,
-        approved_at: new Date().toISOString(),
-      })
-      .eq('id', requestId)
-      .eq('status', 'active');
-
-    if (error) {
-      return redirectRegistrations({ error: `Gagal membuka reset password: ${error.message}` });
-    }
-
     return redirectRegistrations({
-      notice:
-        'Status aktivasi dibuka kembali. Warga dapat menginput Nomor KTP dan Nomor Rumah di halaman Daftar untuk mengatur password baru.',
+      error:
+        'Demi keamanan, gunakan menu Data Warga (/admin/warga) untuk mereset password warga dengan konfirmasi username Admin.',
     });
   }
 

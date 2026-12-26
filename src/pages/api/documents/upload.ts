@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro';
 import { isSameOriginPost } from '../../../lib/domain';
 import { recordResidentChangeLog } from '../../../lib/history';
+import { validateMediaMagicBytes } from '../../../lib/media';
 import { createSupabaseServerClient } from '../../../lib/supabase';
 
 const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -51,6 +52,19 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
   const storagePath = `${house.id}/${docType}.${ext}`;
   const buffer = new Uint8Array(await file.arrayBuffer());
 
+  if (!validateMediaMagicBytes(buffer, file.type)) {
+    return redirectProfil({
+      error: 'Isi file tidak valid atau tidak sesuai dengan format JPG, PNG, atau WebP.',
+    });
+  }
+
+  const { data: existingDoc } = await supabase
+    .from('resident_documents')
+    .select('storage_path')
+    .eq('house_id', house.id)
+    .eq('doc_type', docType)
+    .maybeSingle();
+
   const { error: uploadErr } = await supabase.storage
     .from('resident-documents')
     .upload(storagePath, buffer, {
@@ -72,6 +86,8 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
       mime_type: file.type,
       file_size_bytes: file.size,
       verification_status: 'pending',
+      verified_by: null,
+      verified_at: null,
       notes: '',
     },
     { onConflict: 'house_id,doc_type' },
@@ -79,6 +95,10 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
 
   if (metaErr) {
     return redirectProfil({ error: `Gagal menyimpan catatan dokumen: ${metaErr.message}` });
+  }
+
+  if (existingDoc?.storage_path && existingDoc.storage_path !== storagePath) {
+    await supabase.storage.from('resident-documents').remove([existingDoc.storage_path as string]);
   }
 
   const label = docType === 'ktp' ? 'KTP' : docType === 'kk' ? 'Kartu Keluarga' : 'Foto Profil';

@@ -1,7 +1,11 @@
 import { isAdminRole } from '../../../lib/auth';
 import type { APIRoute } from 'astro';
 import { isSameOriginPost, isValidIsoDate } from '../../../lib/domain';
-import { uploadPublicMediaImage, uploadPublicMediaVideo } from '../../../lib/media';
+import {
+  deleteStorageObjectSafe,
+  uploadPrivateMediaImage,
+  uploadPrivateMediaVideo,
+} from '../../../lib/media';
 import { createSupabaseServerClient } from '../../../lib/supabase';
 
 const VALID_CATEGORIES = new Set(['kesepakatan', 'aturan', 'kegiatan', 'anggaran']);
@@ -52,7 +56,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
     let imageUrl: string | null = null;
     const imageFile = form.get('image_file');
     if (imageFile instanceof File && imageFile.size > 0) {
-      const uploadedImg = await uploadPublicMediaImage(supabase, imageFile, 'tasks');
+      const uploadedImg = await uploadPrivateMediaImage(supabase, imageFile, 'tasks');
       if (uploadedImg.error) {
         return redirectAdminTasks({ error: uploadedImg.error });
       }
@@ -62,7 +66,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
     let videoUrl: string | null = null;
     const videoFile = form.get('video_file');
     if (videoFile instanceof File && videoFile.size > 0) {
-      const uploadedVid = await uploadPublicMediaVideo(supabase, videoFile, 'tasks');
+      const uploadedVid = await uploadPrivateMediaVideo(supabase, videoFile, 'tasks');
       if (uploadedVid.error) {
         return redirectAdminTasks({ error: uploadedVid.error });
       }
@@ -120,10 +124,21 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
       return redirectAdminTasks({ error: 'ID task tidak ditemukan.' });
     }
 
+    const { data: existingTask } = await supabase
+      .from('tasks')
+      .select('image_url, video_url')
+      .eq('id', taskId)
+      .maybeSingle();
+
     const { error } = await supabase.from('tasks').delete().eq('id', taskId);
     if (error) {
       return redirectAdminTasks({ error: `Gagal menghapus task: ${error.message}` });
     }
+
+    await Promise.all([
+      deleteStorageObjectSafe(supabase, existingTask?.image_url as string | null | undefined),
+      deleteStorageObjectSafe(supabase, existingTask?.video_url as string | null | undefined),
+    ]);
 
     return redirectAdminTasks({ notice: 'Task persetujuan berhasil dihapus.' });
   }

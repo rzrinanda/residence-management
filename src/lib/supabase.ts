@@ -48,11 +48,11 @@ export function createSupabaseServerClient(
         }
         cookiesToSet.forEach(({ name, value, options }) => {
           cookies.set(name, value, {
+            ...options,
             path: '/',
             httpOnly: true,
             sameSite: 'lax',
             secure: isProd,
-            ...options,
           });
         });
       },

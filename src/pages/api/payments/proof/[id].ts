@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { getContentTypeFromPath } from '../../../../lib/media';
 import { createSupabaseServerClient } from '../../../../lib/supabase';
 
 export const GET: APIRoute = async ({ params, request, cookies, locals }) => {
@@ -26,19 +27,26 @@ export const GET: APIRoute = async ({ params, request, cookies, locals }) => {
     return new Response('Bukti pembayaran tidak ditemukan atau Anda tidak memiliki akses.', { status: 404 });
   }
 
-  const { data: signed, error } = await supabase.storage
+  // Stream binary directly through the authenticated server instead of redirecting to a Signed URL
+  const { data: blob, error } = await supabase.storage
     .from('payment-proofs')
-    .createSignedUrl(payment.proof_storage_path as string, 300);
+    .download(payment.proof_storage_path as string);
 
-  if (error || !signed?.signedUrl) {
-    return new Response('Gagal membuat tautan pratinjau bukti bayar.', { status: 500 });
+  if (error || !blob) {
+    return new Response('Gagal memuat bukti pembayaran.', { status: 500 });
   }
 
-  return new Response(null, {
-    status: 302,
+  const contentType = getContentTypeFromPath(payment.proof_storage_path as string);
+  const buffer = await blob.arrayBuffer();
+
+  return new Response(buffer, {
+    status: 200,
     headers: {
-      Location: signed.signedUrl,
-      'Cache-Control': 'no-store, max-age=0',
+      'Content-Type': contentType,
+      'Content-Disposition': 'inline',
+      'Cache-Control': 'private, no-store, max-age=0',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
     },
   });
 };

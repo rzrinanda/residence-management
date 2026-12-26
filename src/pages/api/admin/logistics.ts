@@ -1,7 +1,11 @@
 import { isAdminRole } from '../../../lib/auth';
 import type { APIRoute } from 'astro';
 import { isSameOriginPost } from '../../../lib/domain';
-import { uploadPublicMediaImage, uploadPublicMediaVideo } from '../../../lib/media';
+import {
+  deleteStorageObjectSafe,
+  uploadPrivateMediaImage,
+  uploadPrivateMediaVideo,
+} from '../../../lib/media';
 import { calculateNextAvailableQuantity } from '../../../lib/sprint7';
 import { createSupabaseServerClient } from '../../../lib/supabase';
 
@@ -58,7 +62,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
       return redirectAdminLogistics({ error: 'Foto barang logistik wajib diunggah.' });
     }
 
-    const uploadedImg = await uploadPublicMediaImage(supabase, imageFile, 'logistics');
+    const uploadedImg = await uploadPrivateMediaImage(supabase, imageFile, 'logistics');
     if (uploadedImg.error) {
       return redirectAdminLogistics({ error: uploadedImg.error });
     }
@@ -66,7 +70,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
     let videoUrl: string | null = null;
     const videoFile = form.get('video_file');
     if (videoFile instanceof File && videoFile.size > 0) {
-      const uploadedVid = await uploadPublicMediaVideo(supabase, videoFile, 'logistics');
+      const uploadedVid = await uploadPrivateMediaVideo(supabase, videoFile, 'logistics');
       if (uploadedVid.error) {
         return redirectAdminLogistics({ error: uploadedVid.error });
       }
@@ -133,10 +137,21 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
       return redirectAdminLogistics({ error: 'ID barang tidak ditemukan.' });
     }
 
+    const { data: existingItem } = await supabase
+      .from('logistics_items')
+      .select('image_url, video_url')
+      .eq('id', itemId)
+      .maybeSingle();
+
     const { error } = await supabase.from('logistics_items').delete().eq('id', itemId);
     if (error) {
       return redirectAdminLogistics({ error: `Gagal menghapus barang: ${error.message}` });
     }
+
+    await Promise.all([
+      deleteStorageObjectSafe(supabase, existingItem?.image_url as string | null | undefined),
+      deleteStorageObjectSafe(supabase, existingItem?.video_url as string | null | undefined),
+    ]);
 
     return redirectAdminLogistics({ notice: 'Barang logistik berhasil dihapus.' });
   }

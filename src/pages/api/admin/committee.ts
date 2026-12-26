@@ -1,7 +1,7 @@
 import { isAdminRole } from '../../../lib/auth';
 import type { APIRoute } from 'astro';
 import { isSameOriginPost } from '../../../lib/domain';
-import { uploadPublicMediaImage } from '../../../lib/media';
+import { deleteStorageObjectSafe, uploadPrivateMediaImage } from '../../../lib/media';
 import { createSupabaseServerClient } from '../../../lib/supabase';
 
 function redirectPengurus(params: Record<string, string>): Response {
@@ -45,8 +45,16 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
     };
 
     const bannerFile = form.get('banner_file');
+    let previousBannerUrl: string | null = null;
     if (bannerFile instanceof File && bannerFile.size > 0) {
-      const uploaded = await uploadPublicMediaImage(supabase, bannerFile, 'committee');
+      const { data: currentComm } = await supabase
+        .from('committee_profile')
+        .select('banner_image_url')
+        .eq('id', 1)
+        .maybeSingle();
+      previousBannerUrl = (currentComm?.banner_image_url as string | null) ?? null;
+
+      const uploaded = await uploadPrivateMediaImage(supabase, bannerFile, 'committee');
       if (uploaded.error) {
         return redirectPengurus({ error: uploaded.error });
       }
@@ -56,6 +64,10 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
     const { error } = await supabase.from('committee_profile').update(payload).eq('id', 1);
     if (error) {
       return redirectPengurus({ error: `Gagal menyimpan informasi kepengurusan: ${error.message}` });
+    }
+
+    if (previousBannerUrl && payload.banner_image_url && previousBannerUrl !== payload.banner_image_url) {
+      await deleteStorageObjectSafe(supabase, previousBannerUrl);
     }
 
     return redirectPengurus({ notice: 'Informasi kepengurusan dan visi misi berhasil diperbarui.' });
