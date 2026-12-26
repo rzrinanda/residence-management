@@ -22,18 +22,27 @@ const { cards, showPayButton } = Astro.props;
             Informasi Tunggakan Iuran Komplek ({cards.length} Unit Aktif)
           </h2>
           <p class="text-xs text-brand-muted mt-0.5">
-            Geser ke samping untuk melihat detail unit dan bulan tertunggak.
+            Bergeser otomatis; sentuh atau arahkan kursor untuk menjeda.
           </p>
         </div>
 
         <div class="flex items-center gap-2 shrink-0">
           {cards.length > 1 && (
-            <div class="hidden sm:flex items-center gap-1.5" aria-label="Kontrol geser kartu tunggakan">
+            <div class="flex items-center gap-1.5" aria-label="Kontrol geser kartu tunggakan">
+              <button
+                type="button"
+                data-arrears-toggle
+                aria-pressed="false"
+                aria-label="Jeda geser otomatis"
+                class="inline-flex items-center justify-center min-h-[44px] px-3 rounded-control border border-brand-terracotta/50 bg-white text-brand-pine font-bold text-xs hover:bg-brand-cream"
+              >
+                Jeda
+              </button>
               <button
                 type="button"
                 data-arrears-prev
                 aria-label="Geser tunggakan ke kiri"
-                class="inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-control border border-brand-terracotta/50 bg-white text-brand-pine font-bold text-sm hover:bg-brand-cream"
+                class="hidden sm:inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-control border border-brand-terracotta/50 bg-white text-brand-pine font-bold text-sm hover:bg-brand-cream"
               >
                 &larr;
               </button>
@@ -41,7 +50,7 @@ const { cards, showPayButton } = Astro.props;
                 type="button"
                 data-arrears-next
                 aria-label="Geser tunggakan ke kanan"
-                class="inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-control border border-brand-terracotta/50 bg-white text-brand-pine font-bold text-sm hover:bg-brand-cream"
+                class="hidden sm:inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-control border border-brand-terracotta/50 bg-white text-brand-pine font-bold text-sm hover:bg-brand-cream"
               >
                 &rarr;
               </button>
@@ -143,17 +152,79 @@ const { cards, showPayButton } = Astro.props;
     var track = document.querySelector('[data-arrears-track]');
     var prev = document.querySelector('[data-arrears-prev]');
     var next = document.querySelector('[data-arrears-next]');
+    var toggleBtn = document.querySelector('[data-arrears-toggle]');
     if (!track) return;
-    var step = 304;
-    if (prev) {
-      prev.addEventListener('click', function () {
-        track.scrollBy({ left: -step, behavior: 'smooth' });
+
+    function getStep() {
+      var firstCard = track.querySelector('article');
+      return firstCard ? firstCard.getBoundingClientRect().width + 12 : 300;
+    }
+
+    function advance(dir) {
+      var step = getStep();
+      var maxScroll = track.scrollWidth - track.clientWidth;
+      if (maxScroll <= 4) return;
+      if (dir > 0) {
+        if (track.scrollLeft >= maxScroll - 8) {
+          track.scrollTo({ left: 0, behavior: 'smooth' });
+        } else {
+          track.scrollBy({ left: step, behavior: 'smooth' });
+        }
+      } else {
+        if (track.scrollLeft <= 8) {
+          track.scrollTo({ left: maxScroll, behavior: 'smooth' });
+        } else {
+          track.scrollBy({ left: -step, behavior: 'smooth' });
+        }
+      }
+    }
+
+    if (prev) prev.addEventListener('click', function () { advance(-1); });
+    if (next) next.addEventListener('click', function () { advance(1); });
+
+    var prefersReduced =
+      window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var userPaused = prefersReduced;
+    var interactionPaused = false;
+    var resumeTimer = null;
+
+    function syncToggleLabel() {
+      if (!toggleBtn) return;
+      toggleBtn.setAttribute('aria-pressed', userPaused ? 'true' : 'false');
+      toggleBtn.setAttribute('aria-label', userPaused ? 'Lanjutkan geser otomatis' : 'Jeda geser otomatis');
+      toggleBtn.textContent = userPaused ? 'Putar' : 'Jeda';
+    }
+    syncToggleLabel();
+
+    if (toggleBtn) {
+      toggleBtn.addEventListener('click', function () {
+        userPaused = !userPaused;
+        syncToggleLabel();
       });
     }
-    if (next) {
-      next.addEventListener('click', function () {
-        track.scrollBy({ left: step, behavior: 'smooth' });
-      });
-    }
+
+    var pauseBriefly = function () {
+      interactionPaused = true;
+      if (resumeTimer) window.clearTimeout(resumeTimer);
+      resumeTimer = window.setTimeout(function () {
+        interactionPaused = false;
+      }, 6000);
+    };
+
+    track.addEventListener('mouseenter', function () { interactionPaused = true; });
+    track.addEventListener('mouseleave', function () { interactionPaused = false; });
+    track.addEventListener('focusin', function () { interactionPaused = true; });
+    track.addEventListener('focusout', function () { interactionPaused = false; });
+    track.addEventListener('touchstart', pauseBriefly, { passive: true });
+
+    var intervalId = window.setInterval(function () {
+      if (document.hidden || userPaused || interactionPaused) return;
+      advance(1);
+    }, 3500);
+
+    window.addEventListener('pagehide', function () {
+      window.clearInterval(intervalId);
+      if (resumeTimer) window.clearTimeout(resumeTimer);
+    });
   })();
 </script>

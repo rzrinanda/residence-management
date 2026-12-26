@@ -114,7 +114,12 @@ export function buildArrearsCarouselSummary(
   }
 
   const cards: ArrearsCardItem[] = Array.from(grouped.values())
-    .sort((a, b) => compareNatural(a.houseLabel, b.houseLabel))
+    .sort((a, b) => {
+      const aOwn = Boolean(currentHouseId && a.houseId === currentHouseId);
+      const bOwn = Boolean(currentHouseId && b.houseId === currentHouseId);
+      if (aOwn !== bOwn) return aOwn ? -1 : 1;
+      return compareNatural(a.houseLabel, b.houseLabel);
+    })
     .map((g) => {
       g.periods.sort((a, b) => a.year - b.year || a.month - b.month);
       return {

@@ -71,10 +71,13 @@ describe('Arrears Card Carousel Engine: Unit, Edge-Case & Stress Tests', () => {
       isCurrentUserHouse: false,
     });
 
-    // Logged-in user is D1 No 1 (in arrears)
+    // Logged-in user is D1 No 1 (in arrears) -> MUST automatically appear first (index 0) ahead of B No 2
     const forArrearsUser = buildArrearsCarouselSummary(rows, 'h-d1-1');
     expect(forArrearsUser.currentUserHasArrears).toBe(true);
-    expect(forArrearsUser.cards[1].isCurrentUserHouse).toBe(true);
+    expect(forArrearsUser.cards[0].houseLabel).toBe('D1 No 1');
+    expect(forArrearsUser.cards[0].isCurrentUserHouse).toBe(true);
+    expect(forArrearsUser.cards[1].houseLabel).toBe('B No 2');
+    expect(forArrearsUser.cards[1].isCurrentUserHouse).toBe(false);
   });
 
   it('handles edge cases: empty input, null profiles, unsafe avatar URLs, NaN amounts, duplicate months, and out-of-range months', () => {
