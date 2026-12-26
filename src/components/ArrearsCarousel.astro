@@ -74,7 +74,7 @@ const { cards, showPayButton } = Astro.props;
         tabindex="0"
         role="region"
         aria-label="Daftar kartu tunggakan warga"
-        class="flex gap-3 overflow-x-auto pb-2 -mx-1 px-1 snap-x snap-mandatory scroll-smooth"
+        class="no-scrollbar flex gap-3 overflow-x-auto pb-1 -mx-1 px-1 snap-x snap-mandatory scroll-smooth"
       >
         {cards.map((card) => (
           <article

@@ -307,13 +307,15 @@
   padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
 }
 
-.mobile-nav-scroll {
+.mobile-nav-scroll,
+.no-scrollbar {
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
 
-.mobile-nav-scroll::-webkit-scrollbar {
+.mobile-nav-scroll::-webkit-scrollbar,
+.no-scrollbar::-webkit-scrollbar {
   display: none;
 }
 
