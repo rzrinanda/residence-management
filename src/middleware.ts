@@ -1,6 +1,6 @@
 import { defineMiddleware } from 'astro:middleware';
 import { isAdminRole, isSuperAdminRole, loadSessionContext } from './lib/auth';
-import { loadBrandingConfig } from './lib/branding';
+import { loadBrandingConfig, resolveBrandingConfig } from './lib/branding';
 import { getDefaultAdminPath, isPathDisabledForRole } from './lib/menu-config';
 import { clearSessionCacheCookie } from './lib/session-cache';
 
@@ -11,14 +11,16 @@ export const onRequest = defineMiddleware(async (context, next) => {
     clearSessionCacheCookie(context.cookies);
   }
 
+  const { pathname } = context.url;
+  const isApiPath = pathname.startsWith('/api/');
+
   const [session, branding] = await Promise.all([
     loadSessionContext(context.request, context.cookies),
-    loadBrandingConfig(),
+    isApiPath ? Promise.resolve(resolveBrandingConfig(null)) : loadBrandingConfig(),
   ]);
   context.locals.session = session;
   context.locals.branding = branding;
 
-  const { pathname } = context.url;
   const role = session.profile?.role ?? null;
 
   // Enforce superadmin-only routes

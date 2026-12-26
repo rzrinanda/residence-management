@@ -74,7 +74,7 @@ if (supabase) {
   }
 }
 
-const missionLines = committee.mission
+const missionLines = (committee.mission ?? '')
   .split('\n')
   .map((line) => line.trim())
   .filter((line) => line.length > 0);

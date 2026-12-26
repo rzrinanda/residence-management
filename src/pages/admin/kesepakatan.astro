@@ -291,7 +291,10 @@ if (supabase) {
                     <img
                       src={task.image_url}
                       alt={`Lampiran gambar untuk ${task.title}`}
+                      width="720"
+                      height="360"
                       loading="lazy"
+                      decoding="async"
                       class="w-full max-h-80 object-cover rounded-control border border-brand-stone/50"
                     />
                   )}
@@ -300,8 +303,10 @@ if (supabase) {
                     <video
                       src={task.video_url}
                       controls
-                      preload="metadata"
+                      preload="none"
                       playsinline
+                      width="720"
+                      height="405"
                       class="w-full max-h-96 rounded-control border border-brand-stone/50 bg-black"
                     ></video>
                   )}

@@ -107,20 +107,27 @@ export async function loadSessionContext(
   }
 
   const url = new URL(request.url);
+  const isReadMethod = request.method === 'GET' || request.method === 'HEAD';
+  const isMediaReadApi =
+    isReadMethod &&
+    (url.pathname === '/api/media' ||
+      url.pathname.startsWith('/api/documents/') ||
+      url.pathname.startsWith('/api/payments/proof/'));
   const isGetPage =
-    (request.method === 'GET' || request.method === 'HEAD') &&
+    isReadMethod &&
     !url.pathname.startsWith('/api/') &&
     !url.pathname.startsWith('/kuitansi/') &&
     url.pathname !== '/login' &&
     url.pathname !== '/admin/login' &&
     url.pathname !== '/daftar';
+  const canUseSessionCache = isGetPage || isMediaReadApi;
   const hasFreshRedirectFlag = url.searchParams.has('notice') || url.searchParams.has('error');
   // Never fall back to public publishableKey for HMAC signing; require server-only serviceRoleKey
   const cacheSecret = cfg.serviceRoleKey;
   const authFingerprint = computeAuthCookieFingerprint(cookieHeader);
 
-  // Fast-path for smooth menu-to-menu GET page transitions using signed HTTP-only cookie cache (60s TTL)
-  if (isGetPage && !hasFreshRedirectFlag && authFingerprint && cacheSecret) {
+  // Fast-path for smooth menu-to-menu GET page & private media transitions using signed HTTP-only cookie cache (60s TTL)
+  if (canUseSessionCache && !hasFreshRedirectFlag && authFingerprint && cacheSecret) {
     const rawCache = cookies.get(SESSION_CACHE_COOKIE)?.value;
     const cached = decodeSessionCacheCookie(rawCache, authFingerprint, cacheSecret);
     if (cached) {

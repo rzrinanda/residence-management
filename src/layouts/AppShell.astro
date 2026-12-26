@@ -241,40 +241,136 @@ function isActive(href: string): boolean {
   <script is:inline>
     (function () {
       var list = document.getElementById('mobile-bottom-nav-list');
-      if (!list) return;
-
-      // Restore previous horizontal scroll position so mobile nav never jumps back to 0 between taps
-      try {
-        var saved = window.sessionStorage.getItem('gvub_mobile_nav_scroll');
-        if (saved !== null) {
-          var parsed = parseInt(saved, 10);
-          if (!isNaN(parsed) && parsed >= 0) list.scrollLeft = parsed;
+      if (list) {
+        // Restore previous horizontal scroll position so mobile nav never jumps back to 0 between taps
+        try {
+          var saved = window.sessionStorage.getItem('gvub_mobile_nav_scroll');
+          if (saved !== null) {
+            var parsed = parseInt(saved, 10);
+            if (!isNaN(parsed) && parsed >= 0) list.scrollLeft = parsed;
+          }
+        } catch (e) {
+          // ignore storage errors
         }
-      } catch (e) {
-        // ignore storage errors
-      }
 
-      var activeMobileLink = list.querySelector('a[aria-current="page"]');
-      if (activeMobileLink) {
-        var listRect = list.getBoundingClientRect();
-        var itemRect = activeMobileLink.getBoundingClientRect();
-        var isClipped = itemRect.left < listRect.left + 8 || itemRect.right > listRect.right - 8;
-        if (isClipped && typeof activeMobileLink.scrollIntoView === 'function') {
-          activeMobileLink.scrollIntoView({ inline: 'center', block: 'nearest' });
+        var activeMobileLink = list.querySelector('a[aria-current="page"]');
+        if (activeMobileLink) {
+          var listRect = list.getBoundingClientRect();
+          var itemRect = activeMobileLink.getBoundingClientRect();
+          var isClipped = itemRect.left < listRect.left + 8 || itemRect.right > listRect.right - 8;
+          if (isClipped && typeof activeMobileLink.scrollIntoView === 'function') {
+            try {
+              activeMobileLink.scrollIntoView({ inline: 'center', block: 'nearest' });
+            } catch (e) {
+              activeMobileLink.scrollIntoView(false);
+            }
+          }
         }
-      }
 
-      list.addEventListener(
-        'scroll',
-        function () {
+        var scrollSaveTimer = null;
+        var persistNavScroll = function () {
           try {
             window.sessionStorage.setItem('gvub_mobile_nav_scroll', String(Math.round(list.scrollLeft)));
           } catch (e) {
             // ignore storage errors
           }
-        },
-        { passive: true },
-      );
+        };
+        list.addEventListener(
+          'scroll',
+          function () {
+            if (scrollSaveTimer) window.clearTimeout(scrollSaveTimer);
+            scrollSaveTimer = window.setTimeout(persistNavScroll, 150);
+          },
+          { passive: true },
+        );
+        window.addEventListener('pagehide', persistNavScroll);
+      }
+
+      // Global low-memory, crash-proof image compression for all forms with data-compress-upload="true"
+      var compressForms = document.querySelectorAll('form[data-compress-upload="true"]');
+      if (!compressForms.length || !window.URL || typeof window.URL.createObjectURL !== 'function' || typeof window.DataTransfer !== 'function') {
+        return;
+      }
+
+      for (var j = 0; j < compressForms.length; j++) {
+        compressForms[j].addEventListener('change', function (e) {
+          var form = this;
+          var input = e.target;
+          if (!input || input.type !== 'file' || !input.files || !input.files[0]) return;
+          var file = input.files[0];
+          if (!file.type || file.type.indexOf('image/') !== 0 || file.type === 'image/svg+xml') return;
+
+          var submitBtn = form.querySelector('button[type="submit"]');
+          var origLabel = submitBtn ? submitBtn.textContent : '';
+          var released = false;
+          var releaseBtn = function () {
+            if (released) return;
+            released = true;
+            if (submitBtn) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = origLabel;
+            }
+          };
+
+          if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Mengompres foto...';
+          }
+
+          var objectUrl = '';
+          try {
+            objectUrl = window.URL.createObjectURL(file);
+          } catch (err) {
+            releaseBtn();
+            return;
+          }
+
+          var img = new Image();
+          img.onerror = function () {
+            window.URL.revokeObjectURL(objectUrl);
+            releaseBtn();
+          };
+          img.onload = function () {
+            window.URL.revokeObjectURL(objectUrl);
+            try {
+              var maxW = 1200;
+              var scale = img.width > maxW ? maxW / img.width : 1;
+              var canvas = document.createElement('canvas');
+              canvas.width = Math.max(1, Math.round(img.width * scale));
+              canvas.height = Math.max(1, Math.round(img.height * scale));
+              var ctx = canvas.getContext('2d');
+              if (!ctx || typeof canvas.toBlob !== 'function') {
+                releaseBtn();
+                return;
+              }
+              ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+              canvas.toBlob(
+                function (blob) {
+                  try {
+                    if (blob && blob.size > 0 && blob.size < file.size) {
+                      var compressed = new File([blob], file.name.replace(/\.[^.]+$/, '.jpg'), {
+                        type: 'image/jpeg',
+                      });
+                      var dt = new DataTransfer();
+                      dt.items.add(compressed);
+                      input.files = dt.files;
+                    }
+                  } catch (err) {
+                    // Keep original file if browser rejects DataTransfer/File construction
+                  } finally {
+                    releaseBtn();
+                  }
+                },
+                'image/jpeg',
+                0.78,
+              );
+            } catch (err) {
+              releaseBtn();
+            }
+          };
+          img.src = objectUrl;
+        });
+      }
     })();
   </script>
 </BaseLayout>

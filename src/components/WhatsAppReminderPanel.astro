@@ -516,13 +516,23 @@ const noPhoneCount = prepared.filter((p) => p.validRecipients.length === 0).leng
         var msg = copyBtn.getAttribute('data-msg') || '';
         if (!msg) return;
         var origText = copyBtn.textContent;
+        var showResult = function (label) {
+          copyBtn.textContent = label;
+          setTimeout(function () {
+            copyBtn.textContent = origText;
+          }, 1800);
+        };
         if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-          navigator.clipboard.writeText(msg).then(function () {
-            copyBtn.textContent = 'Tersalin!';
-            setTimeout(function () {
-              copyBtn.textContent = origText;
-            }, 1800);
-          });
+          navigator.clipboard
+            .writeText(msg)
+            .then(function () {
+              showResult('Tersalin!');
+            })
+            .catch(function () {
+              showResult('Gagal Salin');
+            });
+        } else {
+          showResult('Browser tidak mendukung salin');
         }
       }
     });

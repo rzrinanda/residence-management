@@ -382,6 +382,8 @@
   .gvub-table tbody tr {
     padding: 0.875rem 1rem;
     border-bottom: 1.5px solid rgb(var(--brand-table-border));
+    content-visibility: auto;
+    contain-intrinsic-size: auto 180px;
   }
 
   .gvub-table tbody tr:last-child {

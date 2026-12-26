@@ -50,7 +50,7 @@ export function computeMonthlySeries(params: {
 
     const prefix = `${slot.year}-${String(slot.month).padStart(2, '0')}`;
     const expense = params.expenses
-      .filter((e) => e.expense_date.startsWith(prefix))
+      .filter((e) => (e.expense_date ?? '').startsWith(prefix))
       .reduce((sum, e) => sum + (e.amount || 0), 0);
 
     return {

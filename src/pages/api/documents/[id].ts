@@ -38,14 +38,13 @@ export const GET: APIRoute = async ({ params, request, cookies, locals }) => {
   }
 
   const contentType = getContentTypeFromPath(doc.storage_path as string);
-  const buffer = await blob.arrayBuffer();
 
-  return new Response(buffer, {
+  return new Response(blob.stream(), {
     status: 200,
     headers: {
       'Content-Type': contentType,
       'Content-Disposition': 'inline',
-      'Cache-Control': 'private, no-store, max-age=0',
+      'Cache-Control': 'private, max-age=300',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
     },

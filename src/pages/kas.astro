@@ -15,8 +15,10 @@ if (!session.profile) {
 }
 
 const now = new Date();
-const year = Number.parseInt(Astro.url.searchParams.get('year') ?? String(now.getFullYear()), 10) || now.getFullYear();
-const month = Number.parseInt(Astro.url.searchParams.get('month') ?? String(now.getMonth() + 1), 10) || now.getMonth() + 1;
+const rawYear = Number.parseInt(Astro.url.searchParams.get('year') ?? String(now.getFullYear()), 10);
+const rawMonth = Number.parseInt(Astro.url.searchParams.get('month') ?? String(now.getMonth() + 1), 10);
+const year = Number.isInteger(rawYear) && rawYear >= 2020 && rawYear <= 2100 ? rawYear : now.getFullYear();
+const month = Number.isInteger(rawMonth) && rawMonth >= 1 && rawMonth <= 12 ? rawMonth : now.getMonth() + 1;
 const periodLabel = formatBillingPeriod(year, month);
 const monthPrefix = `${year}-${String(month).padStart(2, '0')}`;
 
@@ -72,7 +74,7 @@ if (admin && userSupabase) {
     .filter((p) => p.billing_year === year && p.billing_month === month)
     .reduce((s, p) => s + p.amount_paid, 0);
 
-  monthExpenses = allExpenses.filter((e) => e.expense_date.startsWith(monthPrefix));
+  monthExpenses = allExpenses.filter((e) => (e.expense_date ?? '').startsWith(monthPrefix));
   monthExpense = monthExpenses.reduce((s, e) => s + e.amount, 0);
 
   chartSeries = computeMonthlySeries({

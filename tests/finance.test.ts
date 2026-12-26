@@ -64,4 +64,18 @@ describe('Sprint 5 finance dashboard engine and SVG bar scaling', () => {
     expect(zeroScale.scaleMax).toBe(100000);
     expect(zeroScale.ticks.length).toBe(5);
   });
+
+  it('handles null or malformed expense_date rows without crashing', () => {
+    const series = computeMonthlySeries({
+      year: 2026,
+      month: 12,
+      count: 2,
+      confirmedPayments: [],
+      expenses: [
+        { amount: 50000, expense_date: null as unknown as string },
+        { amount: 75000, expense_date: '2026-12-10' },
+      ],
+    });
+    expect(series[1]).toMatchObject({ income: 0, expense: 75000, net: -75000 });
+  });
 });

@@ -63,11 +63,14 @@ const {
         function linkError(el, shown) {
           var errId = el.getAttribute('data-error');
           if (!errId) return;
-          var current = (el.getAttribute('aria-describedby') || '').split(/\s+/).filter(function (id) {
+          var prev = el.getAttribute('aria-describedby') || '';
+          var current = prev.split(/\s+/).filter(function (id) {
             return id && id !== errId;
           });
           if (shown) current.push(errId);
-          if (current.length) el.setAttribute('aria-describedby', current.join(' '));
+          var next = current.join(' ');
+          if (next === prev) return;
+          if (next) el.setAttribute('aria-describedby', next);
           else el.removeAttribute('aria-describedby');
         }
 
@@ -76,11 +79,16 @@ const {
           var isInvalid = supportsUserInvalid
             ? el.matches(':user-invalid')
             : el.classList.contains('user-invalid-fallback');
-          el.setAttribute('aria-invalid', isInvalid ? 'true' : 'false');
-          linkError(el, isInvalid);
+          var nextVal = isInvalid ? 'true' : 'false';
+          if (el.getAttribute('aria-invalid') !== nextVal) {
+            el.setAttribute('aria-invalid', nextVal);
+          }
+          if (el.hasAttribute('data-error')) {
+            linkError(el, isInvalid);
+          }
         }
 
-        var fields = document.querySelectorAll('input, select, textarea');
+        var fields = document.querySelectorAll('input[required], input[pattern], input[data-error], select[required], textarea[required]');
         for (var j = 0; j < fields.length; j++) {
           if (!fields[j].hasAttribute('aria-invalid')) {
             fields[j].setAttribute('aria-invalid', 'false');

@@ -61,7 +61,7 @@ const barGap = 6;
             y1={y}
             x2={chartRight}
             y2={y}
-            stroke={isBaseline ? '#9BA89D' : '#E3E9E2'}
+            stroke={isBaseline ? 'rgb(var(--brand-stone))' : 'rgb(var(--brand-stone) / 0.45)'}
             stroke-width={isBaseline ? '1.5' : '1'}
             stroke-dasharray={isBaseline ? undefined : '4 3'}
           />
@@ -71,7 +71,7 @@ const barGap = 6;
             text-anchor="end"
             font-size="11"
             font-weight="600"
-            fill="#435A47"
+            fill="rgb(var(--brand-muted))"
           >
             {tick.label}
           </text>
@@ -107,7 +107,7 @@ const barGap = 6;
                 width={barWidth}
                 height={incH}
                 rx="4"
-                fill="#2E7635"
+                fill="rgb(var(--brand-forest))"
               >
                 <title>
                   Pemasukan {point.label} {point.year}: {formatRupiah(point.income)}
@@ -119,7 +119,7 @@ const barGap = 6;
                 text-anchor="middle"
                 font-size="9.5"
                 font-weight="700"
-                fill="#1F5829"
+                fill="rgb(var(--brand-ink))"
               >
                 {formatCompactRupiah(point.income, false)}
               </text>
@@ -134,7 +134,7 @@ const barGap = 6;
                 width={barWidth}
                 height={expH}
                 rx="4"
-                fill="#AF3C08"
+                fill="rgb(var(--brand-terracotta))"
               >
                 <title>
                   Pengeluaran {point.label} {point.year}: {formatRupiah(point.expense)}
@@ -146,7 +146,7 @@ const barGap = 6;
                 text-anchor="middle"
                 font-size="9.5"
                 font-weight="700"
-                fill="#AF3C08"
+                fill="rgb(var(--brand-terracotta))"
               >
                 {formatCompactRupiah(point.expense, false)}
               </text>
@@ -159,7 +159,7 @@ const barGap = 6;
             text-anchor="middle"
             font-size="12"
             font-weight="700"
-            fill="#14341B"
+            fill="rgb(var(--brand-pine))"
           >
             {point.label}
           </text>

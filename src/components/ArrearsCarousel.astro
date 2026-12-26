@@ -155,26 +155,50 @@ const { cards, showPayButton } = Astro.props;
     var toggleBtn = document.querySelector('[data-arrears-toggle]');
     if (!track) return;
 
-    function getStep() {
-      var firstCard = track.querySelector('article');
-      return firstCard ? firstCard.getBoundingClientRect().width + 12 : 300;
+    var cards = track.querySelectorAll('article');
+    var cachedStep = 300;
+    function measureStep() {
+      var firstCard = cards[0];
+      cachedStep = firstCard ? Math.max(180, firstCard.getBoundingClientRect().width + 12) : 300;
+    }
+    measureStep();
+
+    var resizeTimer = null;
+    window.addEventListener(
+      'resize',
+      function () {
+        if (resizeTimer) window.clearTimeout(resizeTimer);
+        resizeTimer = window.setTimeout(measureStep, 180);
+      },
+      { passive: true },
+    );
+
+    function scrollTrackTo(left) {
+      try {
+        if (typeof track.scrollTo === 'function') {
+          track.scrollTo({ left: left, behavior: 'smooth' });
+          return;
+        }
+      } catch (e) {
+        // Fallback for older Safari / Android WebView
+      }
+      track.scrollLeft = left;
     }
 
     function advance(dir) {
-      var step = getStep();
       var maxScroll = track.scrollWidth - track.clientWidth;
       if (maxScroll <= 4) return;
       if (dir > 0) {
         if (track.scrollLeft >= maxScroll - 8) {
-          track.scrollTo({ left: 0, behavior: 'smooth' });
+          scrollTrackTo(0);
         } else {
-          track.scrollBy({ left: step, behavior: 'smooth' });
+          scrollTrackTo(Math.min(maxScroll, track.scrollLeft + cachedStep));
         }
       } else {
         if (track.scrollLeft <= 8) {
-          track.scrollTo({ left: maxScroll, behavior: 'smooth' });
+          scrollTrackTo(maxScroll);
         } else {
-          track.scrollBy({ left: -step, behavior: 'smooth' });
+          scrollTrackTo(Math.max(0, track.scrollLeft - cachedStep));
         }
       }
     }
@@ -184,9 +208,11 @@ const { cards, showPayButton } = Astro.props;
 
     var prefersReduced =
       window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    var userPaused = prefersReduced;
+    var userPaused = prefersReduced || cards.length <= 1;
     var interactionPaused = false;
+    var inViewport = true;
     var resumeTimer = null;
+    var intervalId = null;
 
     function syncToggleLabel() {
       if (!toggleBtn) return;
@@ -194,37 +220,66 @@ const { cards, showPayButton } = Astro.props;
       toggleBtn.setAttribute('aria-label', userPaused ? 'Lanjutkan geser otomatis' : 'Jeda geser otomatis');
       toggleBtn.textContent = userPaused ? 'Putar' : 'Jeda';
     }
+
+    function syncTimer() {
+      var shouldRun = cards.length > 1 && !userPaused && !interactionPaused && inViewport && !document.hidden;
+      if (shouldRun && !intervalId) {
+        intervalId = window.setInterval(function () {
+          advance(1);
+        }, 3500);
+      } else if (!shouldRun && intervalId) {
+        window.clearInterval(intervalId);
+        intervalId = null;
+      }
+    }
+
     syncToggleLabel();
+    syncTimer();
 
     if (toggleBtn) {
       toggleBtn.addEventListener('click', function () {
         userPaused = !userPaused;
         syncToggleLabel();
+        syncTimer();
       });
     }
 
     var pauseBriefly = function () {
       interactionPaused = true;
+      syncTimer();
       if (resumeTimer) window.clearTimeout(resumeTimer);
       resumeTimer = window.setTimeout(function () {
         interactionPaused = false;
+        syncTimer();
       }, 6000);
     };
 
-    track.addEventListener('mouseenter', function () { interactionPaused = true; });
-    track.addEventListener('mouseleave', function () { interactionPaused = false; });
-    track.addEventListener('focusin', function () { interactionPaused = true; });
-    track.addEventListener('focusout', function () { interactionPaused = false; });
+    track.addEventListener('mouseenter', function () { interactionPaused = true; syncTimer(); });
+    track.addEventListener('mouseleave', function () { interactionPaused = false; syncTimer(); });
+    track.addEventListener('focusin', function () { interactionPaused = true; syncTimer(); });
+    track.addEventListener('focusout', function () { interactionPaused = false; syncTimer(); });
     track.addEventListener('touchstart', pauseBriefly, { passive: true });
+    document.addEventListener('visibilitychange', syncTimer);
 
-    var intervalId = window.setInterval(function () {
-      if (document.hidden || userPaused || interactionPaused) return;
-      advance(1);
-    }, 3500);
+    var observer = null;
+    if ('IntersectionObserver' in window && cards.length > 1) {
+      observer = new IntersectionObserver(
+        function (entries) {
+          if (entries[0]) {
+            inViewport = entries[0].isIntersecting;
+            syncTimer();
+          }
+        },
+        { threshold: 0.2 },
+      );
+      observer.observe(track);
+    }
 
     window.addEventListener('pagehide', function () {
-      window.clearInterval(intervalId);
+      if (intervalId) window.clearInterval(intervalId);
       if (resumeTimer) window.clearTimeout(resumeTimer);
+      if (resizeTimer) window.clearTimeout(resizeTimer);
+      if (observer) observer.disconnect();
     });
   })();
 </script>

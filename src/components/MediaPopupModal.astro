@@ -3,7 +3,7 @@
   id="gvub-media-dialog"
   {...({ closedby: 'any' } as Record<string, string>)}
   aria-labelledby="gvub-media-title"
-  class="p-0 m-auto w-[calc(100%-2rem)] max-w-2xl rounded-card border border-brand-stone bg-white shadow-2xl"
+  class="p-0 m-auto w-[calc(100%-2rem)] max-w-2xl rounded-card border border-brand-stone bg-white shadow-lg"
 >
   <div class="p-4 sm:p-5 space-y-3">
     <div class="flex items-start justify-between gap-3">
@@ -105,7 +105,13 @@
         imgEl.src = url;
       }
 
-      dialog.showModal();
+      if (!dialog.open) {
+        dialog.showModal();
+      }
+      if (type !== 'video' && imgEl.complete && imgEl.naturalWidth > 0) {
+        statusEl.classList.add('hidden');
+        imgEl.classList.remove('hidden');
+      }
     });
 
     imgEl.addEventListener('load', function () {

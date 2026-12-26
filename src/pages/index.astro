@@ -356,6 +356,7 @@ const committeeMissionLines = committee.mission
                       width="720"
                       height="360"
                       loading="lazy"
+                      decoding="async"
                       class="w-full max-h-72 object-cover rounded-control border border-brand-stone/50"
                     />
                   )}
@@ -364,7 +365,7 @@ const committeeMissionLines = committee.mission
                     <video
                       src={item.video_url}
                       controls
-                      preload="metadata"
+                      preload="none"
                       playsinline
                       width="720"
                       height="405"

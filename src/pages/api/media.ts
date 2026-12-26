@@ -90,14 +90,13 @@ export const GET: APIRoute = async ({ locals, url }) => {
   }
 
   const contentType = getContentTypeFromPath(rawPath);
-  const buffer = await blob.arrayBuffer();
 
-  return new Response(buffer, {
+  return new Response(blob.stream(), {
     status: 200,
     headers: {
       'Content-Type': contentType,
       'Content-Disposition': 'inline',
-      'Cache-Control': 'private, no-store, max-age=0',
+      'Cache-Control': 'private, max-age=600, stale-while-revalidate=60',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
     },
