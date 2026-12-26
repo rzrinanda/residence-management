@@ -16,7 +16,7 @@ Aplikasi web manajemen warga dan pengurus Perumahan GVUB LCS berbasis Astro 5 SS
 - Manajemen berita, kontak darurat (`/admin/berita`), dan struktur pengurus (`/admin/pengurus`).
 
 ### 3. Data Keluarga, Foto Kepala Keluarga, Dokumen Privat, dan Kelengkapan Data (Sprint 3 & Sprint 9)
-- Manajemen anggota keluarga (`/profil`) dengan checklist dan progress bar kelengkapan data warga termasuk status persetujuan Foto Kepala Keluarga.
+- Manajemen anggota keluarga (`/profil`) dengan checklist, progress bar kelengkapan data warga (termasuk status persetujuan Foto Kepala Keluarga), serta badge notifikasi jumlah data yang belum dilengkapi di sisi kanan menu Data Keluarga.
 - Alur unggah Foto Kepala Keluarga dengan persetujuan/penolakan beralasan oleh Admin di `/admin/pendaftaran`.
 - Unggah KTP, KK, dan seluruh media internal ke private bucket Supabase Storage yang disalurkan lewat proxy streaming server terautentikasi (`/api/media`, `/api/documents/[id]`, `/api/payments/proof/[id]`) dengan `Cache-Control: private` dan kompresi foto global rendah memori (`URL.createObjectURL`).
 - Verifikasi dokumen warga dan ekspor CSV data warga (`/admin/warga`, `/api/admin/export-warga`) dengan proteksi CSV formula injection.
@@ -24,7 +24,7 @@ Aplikasi web manajemen warga dan pengurus Perumahan GVUB LCS berbasis Astro 5 SS
 ### 4. Penagihan Itemized, Pembayaran, Pengingat WhatsApp, dan E-Kuitansi (Sprint 4 & Sprint 8)
 - Pembuatan tagihan bulanan massal untuk rumah aktif (`/admin/tagihan`) dengan rincian Air, Sampah, dan Keamanan (siap mode meteran air).
 - Antrean pengingat tagihan WhatsApp terkelola (`WhatsAppReminderPanel.astro`) dengan template pesan kustom dan pengaman anti-duplikat 24 jam di sisi server dan klien.
-- Pembayaran warga (`/pembayaran`) dengan salin nomor rekening, unggah bukti transfer, pencatatan waktu transfer hingga jam dan menit, verifikasi bukti transfer di modal light-dismiss, dan E-Kuitansi cetak (`/kuitansi/[id]`).
+- Pembayaran warga (`/pembayaran`) dengan badge notifikasi jumlah tagihan belum dibayar di sisi kanan menu, salin nomor rekening, unggah bukti transfer, pencatatan waktu transfer hingga jam dan menit, verifikasi bukti transfer di modal light-dismiss, dan E-Kuitansi cetak (`/kuitansi/[id]`).
 
 ### 5. Keuangan Transparan, Kas Komplek, dan Pengeluaran (Sprint 5 & Hardening)
 - Dashboard keuangan Admin (`/admin/keuangan`) dan Kas Komplek warga (`/kas`) dengan grafik SVG arus kas 6 bulan (`CashflowChart.astro`) yang mengikuti variabel CSS 5 tema dinamis, label sumbu Y Rupiah, pencatatan pengeluaran bulanan, dan ekspor CSV keuangan (`/api/admin/export-keuangan`).

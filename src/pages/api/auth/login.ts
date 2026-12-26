@@ -15,6 +15,7 @@ import {
   sanitizeUsername,
 } from '../../../lib/domain';
 import { getDefaultAdminPath } from '../../../lib/menu-config';
+import { evaluateProfileCompleteness } from '../../../lib/profile-completeness';
 import {
   computeAuthCookieFingerprint,
   writeSessionCacheCookie,
@@ -166,7 +167,7 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
   const [profileRes, membershipRes, disabledMenus] = await Promise.all([
     supabase
       .from('profiles')
-      .select('id, role, nik, username, full_name, phone, kk_number, is_active')
+      .select('id, role, nik, username, full_name, phone, kk_number, is_active, avatar_url, avatar_status')
       .eq('id', data.user.id)
       .maybeSingle(),
     supabase
@@ -179,13 +180,27 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
     getCachedDisabledMenus(supabase),
   ]);
 
-  const profile = profileRes.data as UserProfile | null;
-  if (!profile || !profile.is_active) {
+  const rawProfile = profileRes.data as (UserProfile & {
+    avatar_url?: string | null;
+    avatar_status?: string | null;
+  }) | null;
+  if (!rawProfile || !rawProfile.is_active) {
     await supabase.auth.signOut();
     return redirectTo('/login', {
       error: 'Akun warga belum aktif atau dinonaktifkan. Hubungi Admin pengurus.',
     });
   }
+
+  const profile: UserProfile = {
+    id: rawProfile.id,
+    role: rawProfile.role,
+    nik: rawProfile.nik,
+    username: rawProfile.username,
+    full_name: rawProfile.full_name,
+    phone: rawProfile.phone,
+    kk_number: rawProfile.kk_number,
+    is_active: rawProfile.is_active,
+  };
 
   let resolvedHouse = (membershipRes.data?.houses as unknown as UserHouse | null) ?? null;
   let resolvedRole: 'head' | 'member' | null = membershipRes.data?.member_role
@@ -204,6 +219,32 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
     }
   }
 
+  let unpaidBillCount = 0;
+  let missingProfileCount = 0;
+  if (!isAdminRole(profile.role) && resolvedHouse) {
+    const [unpaidRes, docsRes] = await Promise.all([
+      supabase
+        .from('billing_items')
+        .select('*', { count: 'exact', head: true })
+        .eq('house_id', resolvedHouse.id)
+        .in('status', ['unpaid', 'rejected']),
+      supabase
+        .from('resident_documents')
+        .select('doc_type, verification_status')
+        .eq('house_id', resolvedHouse.id),
+    ]);
+    unpaidBillCount = unpaidRes.count ?? 0;
+    const completeness = evaluateProfileCompleteness({
+      fullName: profile.full_name,
+      phone: profile.phone,
+      kkNumber: profile.kk_number,
+      documents: (docsRes.data ?? []) as Array<{ doc_type: string; verification_status: string }>,
+      avatarUrl: rawProfile.avatar_url ?? null,
+      avatarStatus: rawProfile.avatar_status ?? 'none',
+    });
+    missingProfileCount = Math.max(0, completeness.totalCount - completeness.completedCount);
+  }
+
   const authFp = buildFingerprintFromCaptured();
   if (authFp && cfg.serviceRoleKey) {
     writeSessionCacheCookie(
@@ -215,6 +256,8 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
         houseRole: resolvedRole,
         unreadChangeCount: 0,
         pendingCount: 0,
+        unpaidBillCount,
+        missingProfileCount,
         disabledMenus,
       },
       authFp,

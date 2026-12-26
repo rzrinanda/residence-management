@@ -32,7 +32,7 @@ Aplikasi dibangun untuk operasional komplek perumahan skala 240+ unit rumah deng
 - Infrastructure Layer (`src/infrastructure/`):
   - `supabase/table-query.ts`: Adapter query PostgREST untuk tabel dinamis.
 - Middleware, Sesi & Proxy Media (`src/middleware.ts`, `src/lib/auth.ts`, `src/lib/session-cache.ts`, `src/pages/api/media.ts`):
-  - Fast-path anonim (tanpa cookie `sb-`) dan cookie konteks sesi bertanda tangan HMAC-SHA256 (`gvub_ctx`, TTL 60 detik) yang di-pre-warm saat login dan dipakai ulang untuk halaman GET serta proxy media privat.
+  - Fast-path anonim (tanpa cookie `sb-`) dan cookie konteks sesi bertanda tangan HMAC-SHA256 (`gvub_ctx`, TTL 60 detik) yang di-pre-warm saat login dan dipakai ulang untuk halaman GET, proxy media privat, serta badge notifikasi warga (`unpaidBillCount` pada menu Pembayaran dan `missingProfileCount` pada menu Data Keluarga).
   - Cache in-memory 15 detik untuk `disabled_menus`, penegakan rute Superadmin dan menu nonaktif pada halaman maupun API, serta skip query branding pada rute `/api/*`.
   - Streaming biner langsung (`blob.stream()`) dengan `Cache-Control: private` pada `/api/media`, `/api/documents/[id]`, dan `/api/payments/proof/[id]`.
 - Komponen UI Bersama (`src/components/`):

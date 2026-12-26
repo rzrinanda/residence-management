@@ -27,6 +27,8 @@ const isAdmin = isAdminRole(profile.role);
 const isSuperAdmin = isSuperAdminRole(profile.role);
 const unreadChangeCount = Astro.locals.session?.unreadChangeCount ?? 0;
 const pendingCount = Astro.props.pendingCount ?? Astro.locals.session?.pendingCount ?? 0;
+const unpaidBillCount = Astro.locals.session?.unpaidBillCount ?? 0;
+const missingProfileCount = Astro.locals.session?.missingProfileCount ?? 0;
 const disabledMenusList = Astro.locals.session?.disabledMenus ?? [];
 const disabledMenus = new Set(disabledMenusList);
 const homeHref = isAdmin ? getDefaultAdminPath(profile.role, disabledMenusList) : '/';
@@ -70,11 +72,25 @@ const rawNavItems: NavItem[] = isAdmin
     ]
   : [
       { href: '/', label: 'Beranda', shortLabel: 'Beranda' },
-      { key: 'pembayaran', href: '/pembayaran', label: 'Pembayaran', shortLabel: 'Bayar' },
+      {
+        key: 'pembayaran',
+        href: '/pembayaran',
+        label: 'Pembayaran',
+        shortLabel: 'Bayar',
+        badgeCount: unpaidBillCount,
+        badgeLabel: 'tagihan belum dibayar',
+      },
       { key: 'kas', href: '/kas', label: 'Kas Komplek', shortLabel: 'Kas' },
       { key: 'kesepakatan', href: '/kesepakatan', label: 'Kesepakatan', shortLabel: 'Sepakat' },
       { key: 'logistik', href: '/logistik', label: 'Logistik', shortLabel: 'Logistik' },
-      { key: 'profil', href: '/profil', label: 'Data Keluarga', shortLabel: 'Keluarga' },
+      {
+        key: 'profil',
+        href: '/profil',
+        label: 'Data Keluarga',
+        shortLabel: 'Keluarga',
+        badgeCount: missingProfileCount,
+        badgeLabel: 'data keluarga belum lengkap',
+      },
       { key: 'riwayat', href: '/riwayat', label: 'Riwayat Data', shortLabel: 'Riwayat' },
     ];
 

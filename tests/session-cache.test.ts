@@ -30,6 +30,8 @@ const SAMPLE_CTX: CachedSessionPayload = {
   houseRole: 'head',
   unreadChangeCount: 0,
   pendingCount: 0,
+  unpaidBillCount: 2,
+  missingProfileCount: 3,
 };
 
 describe('Signed HTTP-only session context cookie cache', () => {

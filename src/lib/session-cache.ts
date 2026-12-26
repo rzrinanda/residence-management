@@ -12,6 +12,8 @@ export interface CachedSessionPayload {
   houseRole: 'head' | 'member' | null;
   unreadChangeCount: number;
   pendingCount: number;
+  unpaidBillCount?: number;
+  missingProfileCount?: number;
   disabledMenus?: string[];
 }
 

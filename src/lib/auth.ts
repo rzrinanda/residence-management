@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AstroCookies } from 'astro';
 import { sanitizeDisabledMenus } from './menu-config';
+import { evaluateProfileCompleteness } from './profile-completeness';
 
 const DISABLED_MENUS_CACHE_TTL_MS = 15_000;
 let disabledMenusCache: { expiresAt: number; value: string[] } | null = null;
@@ -68,7 +69,25 @@ export interface SessionContext {
   houseRole: 'head' | 'member' | null;
   unreadChangeCount: number;
   pendingCount: number;
+  unpaidBillCount: number;
+  missingProfileCount: number;
   disabledMenus: string[];
+}
+
+function emptySession(supabaseConfigured: boolean, adminClientReady: boolean): SessionContext {
+  return {
+    supabaseConfigured,
+    adminClientReady,
+    userId: null,
+    profile: null,
+    house: null,
+    houseRole: null,
+    unreadChangeCount: 0,
+    pendingCount: 0,
+    unpaidBillCount: 0,
+    missingProfileCount: 0,
+    disabledMenus: [],
+  };
 }
 
 export async function loadSessionContext(
@@ -77,33 +96,13 @@ export async function loadSessionContext(
 ): Promise<SessionContext> {
   const cfg = getSupabaseConfig();
   if (!cfg.isClientReady) {
-    return {
-      supabaseConfigured: false,
-      adminClientReady: cfg.isAdminReady,
-      userId: null,
-      profile: null,
-      house: null,
-      houseRole: null,
-      unreadChangeCount: 0,
-      pendingCount: 0,
-      disabledMenus: [],
-    };
+    return emptySession(false, cfg.isAdminReady);
   }
 
   const cookieHeader = request.headers.get('Cookie') ?? '';
   // Fast-path: avoid instantiating Supabase client or calling Auth API when no Supabase auth cookie exists
   if (!cookieHeader.includes('sb-')) {
-    return {
-      supabaseConfigured: true,
-      adminClientReady: cfg.isAdminReady,
-      userId: null,
-      profile: null,
-      house: null,
-      houseRole: null,
-      unreadChangeCount: 0,
-      pendingCount: 0,
-      disabledMenus: [],
-    };
+    return emptySession(true, cfg.isAdminReady);
   }
 
   const url = new URL(request.url);
@@ -140,6 +139,8 @@ export async function loadSessionContext(
         houseRole: cached.houseRole,
         unreadChangeCount: cached.unreadChangeCount,
         pendingCount: cached.pendingCount,
+        unpaidBillCount: cached.unpaidBillCount ?? 0,
+        missingProfileCount: cached.missingProfileCount ?? 0,
         disabledMenus: sanitizeDisabledMenus(cached.disabledMenus),
       };
     }
@@ -147,55 +148,25 @@ export async function loadSessionContext(
 
   const supabase = createSupabaseServerClient(request, cookies);
   if (!supabase) {
-    return {
-      supabaseConfigured: false,
-      adminClientReady: cfg.isAdminReady,
-      userId: null,
-      profile: null,
-      house: null,
-      houseRole: null,
-      unreadChangeCount: 0,
-      pendingCount: 0,
-      disabledMenus: [],
-    };
+    return emptySession(false, cfg.isAdminReady);
   }
 
   const { data: userData, error: userErr } = await supabase.auth.getUser();
   if (userErr || !userData.user) {
     clearSessionCacheCookie(cookies);
-    return {
-      supabaseConfigured: true,
-      adminClientReady: cfg.isAdminReady,
-      userId: null,
-      profile: null,
-      house: null,
-      houseRole: null,
-      unreadChangeCount: 0,
-      pendingCount: 0,
-      disabledMenus: [],
-    };
+    return emptySession(true, cfg.isAdminReady);
   }
 
   const userId = userData.user.id;
   const { data: profile } = await supabase
     .from('profiles')
-    .select('id, role, nik, username, full_name, phone, kk_number, is_active')
+    .select('id, role, nik, username, full_name, phone, kk_number, is_active, avatar_url, avatar_status')
     .eq('id', userId)
     .maybeSingle();
 
   if (!profile || !profile.is_active) {
     clearSessionCacheCookie(cookies);
-    return {
-      supabaseConfigured: true,
-      adminClientReady: cfg.isAdminReady,
-      userId: null,
-      profile: null,
-      house: null,
-      houseRole: null,
-      unreadChangeCount: 0,
-      pendingCount: 0,
-      disabledMenus: [],
-    };
+    return emptySession(true, cfg.isAdminReady);
   }
 
   const isApiPath = url.pathname.startsWith('/api/');
@@ -260,16 +231,55 @@ export async function loadSessionContext(
   const pendingCount =
     (pendingRegRes.count ?? 0) + (pendingStatusRes.count ?? 0) + (pendingAvatarRes.count ?? 0);
 
+  let unpaidBillCount = 0;
+  let missingProfileCount = 0;
+  if (!profileIsAdmin && !isApiPath && resolvedHouse) {
+    const [unpaidRes, docsRes] = await Promise.all([
+      supabase
+        .from('billing_items')
+        .select('*', { count: 'exact', head: true })
+        .eq('house_id', resolvedHouse.id)
+        .in('status', ['unpaid', 'rejected']),
+      supabase
+        .from('resident_documents')
+        .select('doc_type, verification_status')
+        .eq('house_id', resolvedHouse.id),
+    ]);
+    unpaidBillCount = unpaidRes.count ?? 0;
+    const completeness = evaluateProfileCompleteness({
+      fullName: profile.full_name,
+      phone: profile.phone,
+      kkNumber: profile.kk_number,
+      documents: (docsRes.data ?? []) as Array<{ doc_type: string; verification_status: string }>,
+      avatarUrl: (profile.avatar_url as string | null) ?? null,
+      avatarStatus: (profile.avatar_status as string | null) ?? 'none',
+    });
+    missingProfileCount = Math.max(0, completeness.totalCount - completeness.completedCount);
+  }
+
+  const cleanProfile: UserProfile = {
+    id: profile.id,
+    role: profile.role as UserRole,
+    nik: profile.nik,
+    username: profile.username,
+    full_name: profile.full_name,
+    phone: profile.phone,
+    kk_number: profile.kk_number,
+    is_active: profile.is_active,
+  };
+
   if (isGetPage && authFingerprint && cacheSecret) {
     writeSessionCacheCookie(
       cookies,
       {
         userId,
-        profile: profile as UserProfile,
+        profile: cleanProfile,
         house: resolvedHouse,
         houseRole: resolvedRole,
         unreadChangeCount,
         pendingCount,
+        unpaidBillCount,
+        missingProfileCount,
         disabledMenus,
       },
       authFingerprint,
@@ -282,11 +292,13 @@ export async function loadSessionContext(
     supabaseConfigured: true,
     adminClientReady: cfg.isAdminReady,
     userId,
-    profile: profile as UserProfile,
+    profile: cleanProfile,
     house: resolvedHouse,
     houseRole: resolvedRole,
     unreadChangeCount,
     pendingCount,
+    unpaidBillCount,
+    missingProfileCount,
     disabledMenus,
   };
 }
