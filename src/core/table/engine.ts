@@ -45,9 +45,9 @@ export function parseSortDirection(
  * Automatically normalizes invalid page numbers, page sizes, sort columns, and directions.
  * Also supports legacy compound sort keys (e.g. "unit_desc", "newest", "oldest") gracefully.
  */
-export function parseTableQuery<T>(
+export function parseTableQuery(
   searchParams: URLSearchParams,
-  spec: TableQuerySpec<T>,
+  spec: TableQuerySpec<any>,
   legacySortMap?: Record<string, { sort: string; dir: SortDirection }>,
 ): TableQueryState {
   const defaultSize = spec.defaultPageSize ?? DEFAULT_PAGE_SIZE;
@@ -114,8 +114,8 @@ export function parseTableQuery<T>(
  * Builds a clean URL preserving fixed params, active filters, sort, direction, page size, and page.
  * Omits default values to keep URLs concise and readable.
  */
-export function buildTableHref<T>(
-  spec: TableQuerySpec<T>,
+export function buildTableHref(
+  spec: TableQuerySpec<any>,
   state: TableQueryState,
   overrides: Partial<{
     page: number;
@@ -172,8 +172,8 @@ export function buildTableHref<T>(
  * Computes the next sort state when a user clicks a column header.
  * Clicking the currently active column toggles asc <-> desc; clicking a new column uses its defaultDir.
  */
-export function getNextColumnSort<T>(
-  spec: TableQuerySpec<T>,
+export function getNextColumnSort(
+  spec: TableQuerySpec<any>,
   state: TableQueryState,
   columnKey: string,
 ): { sort: string; dir: SortDirection } {
@@ -184,8 +184,8 @@ export function getNextColumnSort<T>(
   return { sort: columnKey, dir: col?.defaultDir ?? 'asc' };
 }
 
-export function hasActiveTableControls<T>(
-  spec: TableQuerySpec<T>,
+export function hasActiveTableControls(
+  spec: TableQuerySpec<any>,
   state: TableQueryState,
 ): boolean {
   const defaultSize = spec.defaultPageSize ?? DEFAULT_PAGE_SIZE;

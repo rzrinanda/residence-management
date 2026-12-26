@@ -11,7 +11,10 @@
     "build": "astro check && astro build",
     "preview": "astro preview",
     "check": "astro check",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:stress": "vitest run tests/table-engine.test.ts tests/pagination.test.ts tests/stress-and-edge.test.ts",
+    "verify:architecture": "node scripts/verify-major.mjs",
+    "verify:major": "npm run test && npm run verify:architecture && npm run build"
   },
   "dependencies": {
     "@astrojs/tailwind": "5.1.5",
