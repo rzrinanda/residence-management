@@ -55,9 +55,10 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const response = await next();
 
   // Attach baseline HTTP security headers to every response
+  // Use strict-origin-when-cross-origin (not no-referrer) so browsers send Origin/Referer on same-origin form POSTs
   response.headers.set('X-Content-Type-Options', 'nosniff');
   response.headers.set('X-Frame-Options', 'DENY');
-  response.headers.set('Referrer-Policy', 'no-referrer');
+  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
 
   // Prevent caching of authenticated HTML pages and API responses containing sensitive PII/financial data
