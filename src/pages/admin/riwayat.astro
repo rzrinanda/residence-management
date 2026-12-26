@@ -135,7 +135,7 @@ const dateFmt = new Intl.DateTimeFormat('id-ID', {
     <header class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
       <div>
         <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
-          Panel Pengurus GVUB LCS
+          Panel Pengurus {Astro.locals.branding?.complexName ?? 'GVUB LCS'}
         </p>
         <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
           Notifikasi dan Riwayat Perubahan Data Warga
@@ -185,7 +185,7 @@ const dateFmt = new Intl.DateTimeFormat('id-ID', {
           <div tabindex="0" role="region" aria-labelledby="ah-table-caption" class="table-wrapper">
             <table class="gvub-table">
               <caption id="ah-table-caption" class="visually-hidden">
-                Riwayat perubahan data seluruh warga GVUB LCS
+                Riwayat perubahan data seluruh warga {Astro.locals.branding?.complexName ?? 'GVUB LCS'}
               </caption>
               <thead>
                 <tr>

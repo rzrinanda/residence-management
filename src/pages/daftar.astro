@@ -96,7 +96,7 @@ if (stepParam === 'password' && nikParam && houseParam && admin) {
 
 <BaseLayout
   title="Daftar dan Aktivasi Warga"
-  description="Pendaftaran akun warga Perumahan GVUB LCS menggunakan Nomor KTP dan Nomor Rumah."
+  description={`Pendaftaran akun warga Perumahan ${branding.complexName} menggunakan Nomor KTP dan Nomor Rumah.`}
 >
   <main id="main-content" style={bgStyle} class="min-h-screen flex flex-col justify-center px-4 py-8 sm:px-6">
     <div class="w-full max-w-md mx-auto">
@@ -109,7 +109,7 @@ if (stepParam === 'password' && nikParam && houseParam && admin) {
         >
           <img
             src={branding.logoUrl}
-            alt="Perumahan GVUB LCS"
+            alt={`Perumahan ${branding.complexName}`}
             width="240"
             height="120"
             fetchpriority="high"

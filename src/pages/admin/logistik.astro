@@ -95,7 +95,7 @@ const completedLoans = loans.filter((l) => l.status !== 'pending' && l.status !=
   <div class="space-y-7">
     <header>
       <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
-        Panel Pengurus GVUB LCS
+        Panel Pengurus {Astro.locals.branding?.complexName ?? 'GVUB LCS'}
       </p>
       <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
         Inventaris dan Peminjaman Logistik

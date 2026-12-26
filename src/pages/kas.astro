@@ -95,7 +95,7 @@ if (admin && userSupabase) {
     <header class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
       <div>
         <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
-          Transparansi Keuangan GVUB LCS
+          Transparansi Keuangan {Astro.locals.branding?.complexName ?? 'GVUB LCS'}
         </p>
         <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
           Ringkasan Kas Periode {periodLabel}
@@ -149,7 +149,7 @@ if (admin && userSupabase) {
       <CashflowChart
         series={chartSeries}
         titleId="kas-svg-title"
-        ariaTitle="Grafik pemasukan dan pengeluaran kas komplek GVUB LCS"
+        ariaTitle={`Grafik pemasukan dan pengeluaran kas komplek ${Astro.locals.branding?.complexName ?? 'GVUB LCS'}`}
       />
     </section>
 

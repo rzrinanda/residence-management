@@ -34,6 +34,8 @@ if (!isAdminRole(session.profile.role)) {
   return Astro.redirect('/');
 }
 
+const complexName = Astro.locals.branding?.complexName ?? 'GVUB LCS';
+const effectiveDefaultWaTemplate = DEFAULT_WA_REMINDER_TEMPLATE.replace(/GVUB LCS/g, complexName);
 const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
 const now = new Date();
 const year = Number.parseInt(Astro.url.searchParams.get('year') ?? String(now.getFullYear()), 10) || now.getFullYear();
@@ -152,8 +154,8 @@ if (supabase) {
       ...rates,
       ...(settingsRes.data as Partial<typeof rates>),
       whatsapp_reminder_template:
-        (settingsRes.data as { whatsapp_reminder_template?: string }).whatsapp_reminder_template ||
-        DEFAULT_WA_REMINDER_TEMPLATE,
+        ((settingsRes.data as { whatsapp_reminder_template?: string }).whatsapp_reminder_template ||
+          effectiveDefaultWaTemplate).replace(/GVUB LCS/g, complexName),
     };
   }
   if (banksRes.data) bankAccounts = banksRes.data as BankRow[];
@@ -262,7 +264,7 @@ const pagedBills = paginateItems(sortedBills, billTableState.page, billTableStat
   <div class="space-y-7">
     <header>
       <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
-        Panel Pengurus GVUB LCS
+        Panel Pengurus {complexName}
       </p>
       <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
         Tagihan Bulanan dan Verifikasi Pembayaran
@@ -491,7 +493,7 @@ const pagedBills = paginateItems(sortedBills, billTableState.page, billTableStat
           </div>
           <div>
             <label for="bank-holder" class="block text-xs font-bold text-brand-pine mb-1">Atas Nama</label>
-            <input id="bank-holder" name="account_holder" type="text" required placeholder="Contoh: Paguyuban GVUB LCS" class="w-full" />
+            <input id="bank-holder" name="account_holder" type="text" required placeholder={`Contoh: Paguyuban ${complexName}`} class="w-full" />
           </div>
           <button
             type="submit"

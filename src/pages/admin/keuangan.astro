@@ -271,7 +271,7 @@ const paymentUrl = `${Astro.url.origin}/pembayaran`;
     <header class="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
       <div>
         <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
-          Dashboard Keuangan GVUB LCS
+          Dashboard Keuangan {Astro.locals.branding?.complexName ?? 'GVUB LCS'}
         </p>
         <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
           Arus Kas Periode {periodLabel}
@@ -369,7 +369,7 @@ const paymentUrl = `${Astro.url.origin}/pembayaran`;
         <CashflowChart
           series={chartSeries}
           titleId="svg-cashflow-title"
-          ariaTitle="Grafik pemasukan dan pengeluaran bulanan Perumahan GVUB LCS"
+          ariaTitle={`Grafik pemasukan dan pengeluaran bulanan Perumahan ${Astro.locals.branding?.complexName ?? 'GVUB LCS'}`}
         />
       </section>
 

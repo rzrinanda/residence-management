@@ -80,7 +80,7 @@ const nowWibLocal = getCurrentWibDateTimeLocal();
   <div class="space-y-6">
     <header>
       <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
-        Iuran Warga GVUB LCS
+        Iuran Warga {Astro.locals.branding?.complexName ?? 'GVUB LCS'}
       </p>
       <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
         Tagihan dan Pembayaran {session.house ? `Unit ${session.house.display_label}` : ''}

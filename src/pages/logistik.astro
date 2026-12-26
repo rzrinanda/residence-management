@@ -82,7 +82,7 @@ const todayIso = new Date().toISOString().slice(0, 10);
   <div class="space-y-6">
     <header>
       <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
-        Inventaris Bersama GVUB LCS
+        Inventaris Bersama {Astro.locals.branding?.complexName ?? 'GVUB LCS'}
       </p>
       <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
         Peminjaman Logistik Komplek

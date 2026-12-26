@@ -8,7 +8,8 @@ import { createSupabaseAdminClient, createSupabaseServerClient } from '../lib/su
 import { maskNik } from '../lib/domain';
 import type { EmergencyContact } from './api/admin/emergency-contacts';
 
-const { session } = Astro.locals;
+const { session, branding } = Astro.locals;
+const complexName = branding?.complexName ?? 'GVUB LCS';
 if (!session.profile) {
   return Astro.redirect('/login');
 }
@@ -212,10 +213,10 @@ const committeeMissionLines = committee.mission
     <header class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
       <div>
         <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
-          Perumahan GVUB LCS
+          Perumahan {complexName}
         </p>
         <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
-          Selamat datang, {session.profile.full_name || 'Warga GVUB LCS'}
+          Selamat datang, {session.profile.full_name || `Warga ${complexName}`}
         </h1>
       </div>
       {
@@ -338,7 +339,7 @@ const committeeMissionLines = committee.mission
         {
           announcements.length === 0 ? (
             <div class="bg-white border border-brand-stone/70 rounded-card p-5 text-sm text-brand-muted">
-              Belum ada berita atau pengumuman yang diterbitkan pengurus GVUB LCS.
+              Belum ada berita atau pengumuman yang diterbitkan pengurus {complexName}.
             </div>
           ) : (
             <div class="space-y-4">
@@ -597,7 +598,7 @@ const committeeMissionLines = committee.mission
             {committee.period_label}
           </p>
           <h2 id="committee-dialog-title" class="text-lg sm:text-xl font-extrabold text-brand-pine mt-0.5">
-            Kepengurusan Perumahan GVUB LCS
+            Kepengurusan Perumahan {complexName}
           </h2>
         </div>
         <form method="dialog" class="shrink-0">
@@ -613,7 +614,7 @@ const committeeMissionLines = committee.mission
       {committee.banner_image_url && (
         <img
           src={committee.banner_image_url}
-          alt="Dokumentasi kepengurusan Perumahan GVUB LCS"
+          alt={`Dokumentasi kepengurusan Perumahan ${complexName}`}
           loading="lazy"
           class="w-full max-h-60 object-cover rounded-control border border-brand-stone/50"
         />
@@ -658,7 +659,7 @@ const committeeMissionLines = committee.mission
                   {member.position_title}
                 </p>
                 <p class="text-sm font-extrabold text-brand-pine">
-                  {member.profiles?.full_name || 'Pengurus GVUB LCS'}
+                  {member.profiles?.full_name || `Pengurus ${complexName}`}
                 </p>
                 {member.bio && <p class="text-xs text-brand-muted">{member.bio}</p>}
                 {member.profiles?.phone && (

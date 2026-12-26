@@ -75,7 +75,7 @@ export const POST: APIRoute = async ({ request, url }) => {
   if (!house) {
     return redirectWith({
       status: 'error',
-      message: `Unit ${parsedHouse.displayLabel} belum ada di master data GVUB LCS. Hubungi Admin pengurus.`,
+      message: `Unit ${parsedHouse.displayLabel} belum ada di master data perumahan. Hubungi Admin pengurus.`,
       nik,
       house: parsedHouse.displayLabel,
     });

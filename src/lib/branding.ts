@@ -1,11 +1,35 @@
+import {
+  DEFAULT_COMPLEX_NAME,
+  DEFAULT_THEME_ID,
+  resolveThemePreset,
+  sanitizeComplexName,
+  type ThemePreset,
+  type ThemePresetId,
+} from '../core/branding/themes';
 import { createSupabaseAdminClient } from './supabase';
 
 export const DEFAULT_LOGO_URL = '/images/gvub-lcs-logo.svg';
+export {
+  DEFAULT_COMPLEX_NAME,
+  DEFAULT_THEME_ID,
+  THEME_PRESETS,
+  buildThemeCssVars,
+  isValidThemeId,
+  resolveThemePreset,
+  sanitizeComplexName,
+  type ThemePreset,
+  type ThemePresetId,
+} from '../core/branding/themes';
 
 export interface BrandingConfig {
   logoUrl: string;
   hasCustomLogo: boolean;
   loginBgUrl: string | null;
+  themeId: ThemePresetId;
+  theme: ThemePreset;
+  hasCustomTheme: boolean;
+  complexName: string;
+  hasCustomComplexName: boolean;
 }
 
 const CACHE_TTL_MS = 60_000;
@@ -18,16 +42,31 @@ function isSafeImageUrl(url: unknown): url is string {
   return trimmed.startsWith('https://') || trimmed.startsWith('/');
 }
 
-export function resolveBrandingConfig(raw: {
-  custom_logo_url?: unknown;
-  login_bg_url?: unknown;
-} | null | undefined): BrandingConfig {
+export function resolveBrandingConfig(
+  raw:
+    | {
+        custom_logo_url?: unknown;
+        login_bg_url?: unknown;
+        theme_preset?: unknown;
+        complex_name?: unknown;
+      }
+    | null
+    | undefined,
+): BrandingConfig {
   const customLogo = isSafeImageUrl(raw?.custom_logo_url) ? raw.custom_logo_url.trim() : null;
   const loginBg = isSafeImageUrl(raw?.login_bg_url) ? raw.login_bg_url.trim() : null;
+  const theme = resolveThemePreset(raw?.theme_preset);
+  const complexName = sanitizeComplexName(raw?.complex_name);
+
   return {
     logoUrl: customLogo ?? DEFAULT_LOGO_URL,
     hasCustomLogo: customLogo !== null,
     loginBgUrl: loginBg,
+    themeId: theme.id,
+    theme,
+    hasCustomTheme: theme.id !== DEFAULT_THEME_ID,
+    complexName,
+    hasCustomComplexName: complexName !== DEFAULT_COMPLEX_NAME,
   };
 }
 
@@ -48,12 +87,17 @@ export async function loadBrandingConfig(): Promise<BrandingConfig> {
 
   const { data } = await admin
     .from('app_settings')
-    .select('custom_logo_url, login_bg_url')
+    .select('custom_logo_url, login_bg_url, theme_preset, complex_name')
     .eq('id', 1)
     .maybeSingle();
 
   const resolved = resolveBrandingConfig(
-    data as { custom_logo_url?: unknown; login_bg_url?: unknown } | null,
+    data as {
+      custom_logo_url?: unknown;
+      login_bg_url?: unknown;
+      theme_preset?: unknown;
+      complex_name?: unknown;
+    } | null,
   );
   cachedBranding = {
     value: resolved,

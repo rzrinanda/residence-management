@@ -30,7 +30,8 @@ const pendingCount = Astro.props.pendingCount ?? Astro.locals.session?.pendingCo
 const disabledMenusList = Astro.locals.session?.disabledMenus ?? [];
 const disabledMenus = new Set(disabledMenusList);
 const homeHref = isAdmin ? getDefaultAdminPath(profile.role, disabledMenusList) : '/';
-const branding = await loadBrandingConfig();
+const branding = Astro.locals.branding ?? (await loadBrandingConfig());
+const complexName = branding.complexName;
 
 const rawNavItems: NavItem[] = isAdmin
   ? [
@@ -97,7 +98,7 @@ function isActive(href: string): boolean {
         <a href={homeHref} class="block focus-visible:rounded-control">
           <img
             src={branding.logoUrl}
-            alt="Perumahan GVUB LCS"
+            alt={`Perumahan ${complexName}`}
             width="180"
             height="90"
             fetchpriority="high"
@@ -141,7 +142,7 @@ function isActive(href: string): boolean {
 
       <div class="p-4 border-t border-brand-stone/50 bg-brand-cream/60">
         <p class="text-sm font-bold text-brand-pine truncate">
-          {profile.full_name || 'Pengguna GVUB LCS'}
+          {profile.full_name || `Pengguna ${complexName}`}
         </p>
         <p class="text-xs text-brand-muted mt-0.5">
           {isAdmin
@@ -168,7 +169,7 @@ function isActive(href: string): boolean {
         <a href={homeHref} class="shrink-0">
           <img
             src={branding.logoUrl}
-            alt="Perumahan GVUB LCS"
+            alt={`Perumahan ${complexName}`}
             width="128"
             height="64"
             fetchpriority="high"

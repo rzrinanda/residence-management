@@ -81,7 +81,7 @@ const missionLines = committee.mission
 ---
 
 <AppShell
-  title="Kepengurusan GVUB LCS"
+  title={`Kepengurusan ${Astro.locals.branding?.complexName ?? 'GVUB LCS'}`}
   currentPath="/pengurus"
   profile={session.profile}
   house={session.house}
@@ -94,7 +94,7 @@ const missionLines = committee.mission
           {committee.period_label}
         </p>
         <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
-          Kepengurusan Perumahan GVUB LCS
+          Kepengurusan Perumahan {Astro.locals.branding?.complexName ?? 'GVUB LCS'}
         </h1>
       </div>
       {
@@ -114,7 +114,7 @@ const missionLines = committee.mission
         <figure class="bg-white border border-brand-stone/70 rounded-card overflow-hidden">
           <img
             src={committee.banner_image_url}
-            alt="Struktur dan dokumentasi kepengurusan Perumahan GVUB LCS"
+            alt={`Struktur dan dokumentasi kepengurusan Perumahan ${Astro.locals.branding?.complexName ?? 'GVUB LCS'}`}
             width="960"
             height="480"
             class="w-full max-h-[420px] object-cover"
@@ -175,7 +175,7 @@ const missionLines = committee.mission
                   {member.position_title}
                 </p>
                 <h3 class="text-base font-extrabold text-brand-pine">
-                  {member.profiles?.full_name || 'Pengurus GVUB LCS'}
+                  {member.profiles?.full_name || `Pengurus ${Astro.locals.branding?.complexName ?? 'GVUB LCS'}`}
                 </h3>
                 {member.bio && <p class="text-sm text-brand-muted">{member.bio}</p>}
                 {member.profiles?.phone && (

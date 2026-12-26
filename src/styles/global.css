@@ -2,6 +2,26 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Default Forest-Cream theme variables (overridden dynamically per Superadmin theme preset) */
+:root {
+  --brand-pine: 20 52 27;
+  --brand-ink: 31 88 41;
+  --brand-forest: 46 118 53;
+  --brand-gevi: 76 172 84;
+  --brand-lecis: 149 212 110;
+  --brand-cream: 252 252 243;
+  --brand-sky: 237 247 253;
+  --brand-sky-deep: 159 214 244;
+  --brand-terracotta: 175 60 8;
+  --brand-alert: 185 28 28;
+  --brand-gold: 253 201 38;
+  --brand-stone: 198 194 182;
+  --brand-muted: 67 90 71;
+  --brand-table-header: 244 247 241;
+  --brand-table-border: 213 224 212;
+  --brand-input-border: 107 127 110;
+}
+
 /* Cross-document view transitions for smooth, gapless menu-to-menu navigation */
 @view-transition {
   navigation: auto;
@@ -73,7 +93,7 @@
   left: 0;
   right: 0;
   height: 3px;
-  background: linear-gradient(90deg, #1f5829, #509c3b);
+  background: linear-gradient(90deg, rgb(var(--brand-ink)), rgb(var(--brand-gevi)));
   transform-origin: left center;
   transform: scaleX(0);
   opacity: 0;
@@ -89,8 +109,8 @@
 
 @layer base {
   html {
-    background-color: #fcfcf3;
-    color: #14341b;
+    background-color: rgb(var(--brand-cream));
+    color: rgb(var(--brand-pine));
     font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
       "Helvetica Neue", Arial, sans-serif;
     line-height: 1.5;
@@ -101,8 +121,8 @@
   body {
     margin: 0;
     min-height: 100%;
-    background-color: #fcfcf3;
-    color: #14341b;
+    background-color: rgb(var(--brand-cream));
+    color: rgb(var(--brand-pine));
     overflow-x: clip;
   }
 
@@ -128,7 +148,7 @@
   select,
   textarea {
     touch-action: manipulation;
-    -webkit-tap-highlight-color: rgba(46, 118, 53, 0.14);
+    -webkit-tap-highlight-color: rgb(var(--brand-forest) / 0.14);
   }
 
   /* Accessible pointer affordance for all enabled controls (R-39) */
@@ -153,7 +173,7 @@
 
   /* High-contrast visible keyboard focus ring (R-32) + WCAG 2.4.11 sticky/keyboard clearance */
   :focus-visible {
-    outline: 3px solid #af3c08;
+    outline: 3px solid rgb(var(--brand-terracotta));
     outline-offset: 2px;
   }
 
@@ -178,13 +198,13 @@
     min-height: 48px;
     max-width: 100%;
     min-width: 0;
-    color: #14341b;
+    color: rgb(var(--brand-pine));
     background-color: #ffffff;
-    border: 1.5px solid #6b7f6e;
+    border: 1.5px solid rgb(var(--brand-input-border));
     border-radius: 10px;
     padding: 0.625rem 0.875rem;
     box-sizing: border-box;
-    accent-color: #2e7635;
+    accent-color: rgb(var(--brand-forest));
   }
 
   input[type="file"] {
@@ -208,7 +228,7 @@
   input[type="datetime-local"]:hover,
   select:hover,
   textarea:hover {
-    border-color: #2e7635;
+    border-color: rgb(var(--brand-forest));
   }
 
   /* Deferred validation feedback using :user-invalid with fallback class */
@@ -241,7 +261,7 @@
   }
 
   dialog::backdrop {
-    background-color: rgba(20, 52, 27, 0.72);
+    background-color: rgb(var(--brand-pine) / 0.72);
     overscroll-behavior: contain;
   }
 }
@@ -263,7 +283,7 @@
   left: -9999px;
   top: 0.5rem;
   z-index: 60;
-  background-color: #14341b;
+  background-color: rgb(var(--brand-pine));
   color: #ffffff;
   padding: 0.75rem 1rem;
   border-radius: 10px;
@@ -307,7 +327,7 @@
 .table-wrapper {
   overflow-x: auto;
   max-inline-size: 100%;
-  border: 1px solid #d5e0d4;
+  border: 1px solid rgb(var(--brand-table-border));
   border-radius: 14px;
   background-color: #ffffff;
 }
@@ -324,18 +344,18 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  background-color: #f4f7f1;
-  color: #14341b;
+  background-color: rgb(var(--brand-table-header));
+  color: rgb(var(--brand-pine));
   font-weight: 700;
   padding: 0.75rem 1rem;
-  border-bottom: 1.5px solid #d5e0d4;
+  border-bottom: 1.5px solid rgb(var(--brand-table-border));
   white-space: nowrap;
 }
 
 .gvub-table tbody th,
 .gvub-table tbody td {
   padding: 0.75rem 1rem;
-  border-bottom: 1px solid #e7eee6;
+  border-bottom: 1px solid rgb(var(--brand-table-border) / 0.55);
   vertical-align: middle;
 }
 
@@ -361,7 +381,7 @@
 
   .gvub-table tbody tr {
     padding: 0.875rem 1rem;
-    border-bottom: 1.5px solid #d5e0d4;
+    border-bottom: 1.5px solid rgb(var(--brand-table-border));
   }
 
   .gvub-table tbody tr:last-child {
@@ -370,10 +390,10 @@
 
   .gvub-table tbody th {
     padding: 0 0 0.5rem 0;
-    border-bottom: 1px solid #edf2ec;
+    border-bottom: 1px solid rgb(var(--brand-table-border) / 0.5);
     font-size: 1rem;
     font-weight: 700;
-    color: #14341B;
+    color: rgb(var(--brand-pine));
   }
 
   .gvub-table tbody td {
@@ -395,7 +415,7 @@
   .gvub-table tbody td::before {
     content: attr(data-label);
     font-weight: 600;
-    color: #435a47;
+    color: rgb(var(--brand-muted));
     font-size: 0.875rem;
     flex-shrink: 0;
   }

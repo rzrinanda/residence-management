@@ -1,5 +1,6 @@
 import { defineMiddleware } from 'astro:middleware';
 import { isAdminRole, isSuperAdminRole, loadSessionContext } from './lib/auth';
+import { loadBrandingConfig } from './lib/branding';
 import { getDefaultAdminPath, isPathDisabledForRole } from './lib/menu-config';
 import { clearSessionCacheCookie } from './lib/session-cache';
 
@@ -10,8 +11,12 @@ export const onRequest = defineMiddleware(async (context, next) => {
     clearSessionCacheCookie(context.cookies);
   }
 
-  const session = await loadSessionContext(context.request, context.cookies);
+  const [session, branding] = await Promise.all([
+    loadSessionContext(context.request, context.cookies),
+    loadBrandingConfig(),
+  ]);
   context.locals.session = session;
+  context.locals.branding = branding;
 
   const { pathname } = context.url;
   const role = session.profile?.role ?? null;

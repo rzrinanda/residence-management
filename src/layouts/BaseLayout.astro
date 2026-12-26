@@ -1,28 +1,34 @@
 ---
 import '../styles/global.css';
+import { buildThemeCssVars, loadBrandingConfig } from '../lib/branding';
 
 interface Props {
   title: string;
   description?: string;
 }
 
+const branding = Astro.locals.branding ?? (await loadBrandingConfig());
+const complexName = branding.complexName;
+const themeCss = buildThemeCssVars(branding.theme);
+
 const {
   title,
-  description = 'Aplikasi manajemen warga Perumahan GVUB LCS yang ringan, cepat, dan aman.',
+  description = `Aplikasi manajemen warga Perumahan ${complexName} yang ringan, cepat, dan aman.`,
 } = Astro.props;
 ---
 
 <!doctype html>
-<html lang="id">
+<html lang="id" data-theme={branding.themeId}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content={description} />
-    <meta name="theme-color" content="#1F5829" />
+    <meta name="theme-color" content={branding.theme.themeColor} />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="preload" as="image" href="/images/gvub-lcs-logo.svg" fetchpriority="high" />
+    <link rel="preload" as="image" href={branding.logoUrl} fetchpriority="high" />
     <link rel="expect" href="#main-content" blocking="render" />
-    <title>{title} | Perumahan GVUB LCS</title>
+    <style set:html={themeCss}></style>
+    <title>{title} | Perumahan {complexName}</title>
   </head>
   <body class="bg-brand-cream text-brand-pine antialiased">
     <div id="nav-progress" aria-hidden="true"></div>

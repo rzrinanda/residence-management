@@ -3,6 +3,7 @@
 declare namespace App {
   interface Locals {
     session: import('./lib/auth').SessionContext;
+    branding: import('./lib/branding').BrandingConfig;
   }
 }
 

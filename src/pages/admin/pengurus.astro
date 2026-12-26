@@ -127,7 +127,7 @@ if (supabase) {
     <header class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
       <div>
         <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
-          Panel Pengurus GVUB LCS
+          Panel Pengurus {Astro.locals.branding?.complexName ?? 'GVUB LCS'}
         </p>
         <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
           Struktur Pengurus dan Visi Misi
@@ -193,7 +193,7 @@ if (supabase) {
               name="vision"
               rows="3"
               maxlength="1000"
-              placeholder="Tuliskan visi kepengurusan GVUB LCS..."
+              placeholder={`Tuliskan visi kepengurusan ${Astro.locals.branding?.complexName ?? 'GVUB LCS'}...`}
               class="w-full"
             >{committeeProfile.vision}</textarea>
           </div>
@@ -252,7 +252,7 @@ if (supabase) {
             {committeeProfile.banner_image_url && (
               <img
                 src={committeeProfile.banner_image_url}
-                alt="Gambar kepengurusan GVUB LCS saat ini"
+                alt={`Gambar kepengurusan ${Astro.locals.branding?.complexName ?? 'GVUB LCS'} saat ini`}
                 width="640"
                 height="320"
                 class="mb-2.5 rounded-control border border-brand-stone/60 max-h-48 w-auto object-cover"
@@ -372,7 +372,7 @@ if (supabase) {
                   <div class="min-w-0">
                     <p class="text-xs font-bold uppercase text-brand-terracotta">{m.position_title}</p>
                     <p class="text-sm font-bold text-brand-pine truncate">
-                      {m.profiles?.full_name || 'Pengguna GVUB LCS'}
+                      {m.profiles?.full_name || `Pengguna ${Astro.locals.branding?.complexName ?? 'GVUB LCS'}`}
                     </p>
                     {m.bio && <p class="text-xs text-brand-muted">{m.bio}</p>}
                   </div>
@@ -445,7 +445,7 @@ if (supabase) {
                 required
                 minlength="2"
                 maxlength="120"
-                placeholder="Contoh: Bendahara GVUB LCS"
+                placeholder={`Contoh: Bendahara ${Astro.locals.branding?.complexName ?? 'GVUB LCS'}`}
                 class="w-full"
               />
             </div>
@@ -583,7 +583,7 @@ if (supabase) {
                         </span>
                       )}
                     </div>
-                    <p class="text-xs text-brand-muted mt-0.5">{acc.full_name || 'Admin GVUB LCS'}</p>
+                    <p class="text-xs text-brand-muted mt-0.5">{acc.full_name || `Admin ${Astro.locals.branding?.complexName ?? 'GVUB LCS'}`}</p>
                   </div>
 
                   <div class="flex flex-wrap items-center gap-2">

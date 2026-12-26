@@ -1,7 +1,11 @@
 ---
 import AppShell from '../../layouts/AppShell.astro';
 import { isSuperAdminRole } from '../../lib/auth';
-import { loadBrandingConfig } from '../../lib/branding';
+import {
+  DEFAULT_COMPLEX_NAME,
+  THEME_PRESETS,
+  loadBrandingConfig,
+} from '../../lib/branding';
 import { TOGGLEABLE_MENUS, sanitizeDisabledMenus } from '../../lib/menu-config';
 import { createSupabaseServerClient } from '../../lib/supabase';
 
@@ -18,7 +22,8 @@ const notice = Astro.url.searchParams.get('notice') ?? '';
 const errorMsg = Astro.url.searchParams.get('error') ?? '';
 
 let disabledMenus: string[] = [];
-const branding = await loadBrandingConfig();
+const branding = Astro.locals.branding ?? (await loadBrandingConfig());
+const complexName = branding.complexName;
 if (supabase) {
   const { data } = await supabase
     .from('app_settings')
@@ -44,13 +49,13 @@ const adminMenus = TOGGLEABLE_MENUS.filter((m) => m.group === 'admin');
   <div class="space-y-6">
     <header>
       <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
-        Khusus Superadmin GVUB LCS
+        Khusus Superadmin {complexName}
       </p>
       <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
-        Kelola Menu dan Tampilan Branding
+        Kelola Menu, Tema Warna, dan Identitas Komplek
       </h1>
       <p class="text-sm text-brand-muted mt-1">
-        Ganti logo header dan kartu login, ubah gambar background halaman login, serta aktifkan atau nonaktifkan menu warga dan admin.
+        Ubah nama komplek di seluruh aplikasi, pilih salah satu dari 5 palet warna tema, ganti logo dan background login, serta atur visibilitas menu.
       </p>
     </header>
 
@@ -65,6 +70,171 @@ const adminMenus = TOGGLEABLE_MENUS.filter((m) => m.group === 'admin');
         {errorMsg}
       </div>
     )}
+
+    <!-- Complex Name Customization (Superadmin Only) -->
+    <section
+      aria-labelledby="complex-name-heading"
+      class="bg-white border border-brand-stone/70 rounded-card p-5 space-y-4"
+    >
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 id="complex-name-heading" class="text-lg font-bold text-brand-pine">
+            Nama Komplek / Perumahan
+          </h2>
+          <p class="text-xs text-brand-muted mt-0.5">
+            Otomatis mengganti nama komplek di judul tab, header, halaman login, beranda, panel admin, E-Kuitansi, dan pesan pengingat.
+          </p>
+        </div>
+
+        {branding.hasCustomComplexName && (
+          <form action="/api/admin/branding" method="POST">
+            <input type="hidden" name="action" value="reset_complex_name" />
+            <button
+              type="submit"
+              data-loading-text="Mengembalikan..."
+              class="inline-flex items-center justify-center min-h-[44px] px-3.5 py-1.5 rounded-control border border-brand-forest bg-white text-brand-ink text-xs font-bold hover:bg-brand-forest hover:text-white"
+            >
+              Pakai Nama Bawaan ({DEFAULT_COMPLEX_NAME})
+            </button>
+          </form>
+        )}
+      </div>
+
+      <form action="/api/admin/branding" method="POST" class="flex flex-col sm:flex-row gap-3 sm:items-end">
+        <input type="hidden" name="action" value="update_complex_name" />
+        <div class="flex-1 min-w-0">
+          <label for="complex-name-input" class="block text-xs font-bold text-brand-pine mb-1">
+            Nama Komplek Aktif (2 - 60 karakter)
+          </label>
+          <input
+            id="complex-name-input"
+            name="complex_name"
+            type="text"
+            required
+            minlength="2"
+            maxlength="60"
+            value={complexName}
+            placeholder="Contoh: Pesona Asri Residence"
+            class="w-full"
+          />
+        </div>
+        <button
+          type="submit"
+          data-loading-text="Menyimpan..."
+          class="min-h-[48px] px-5 py-2.5 rounded-control bg-brand-forest text-white font-bold text-sm hover:bg-brand-ink shrink-0"
+        >
+          Simpan Nama Komplek
+        </button>
+      </form>
+    </section>
+
+    <!-- App Theme Palette Picker (5 Presets, Superadmin Only) -->
+    <section
+      aria-labelledby="theme-palette-heading"
+      class="bg-white border border-brand-stone/70 rounded-card p-5 space-y-4"
+    >
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 id="theme-palette-heading" class="text-lg font-bold text-brand-pine">
+            Palet Warna &amp; Tema Aplikasi (5 Pilihan)
+          </h2>
+          <p class="text-xs text-brand-muted mt-0.5">
+            Berlaku langsung untuk seluruh halaman warga dan panel admin dengan kontras baca WCAG AA.
+          </p>
+        </div>
+
+        {branding.hasCustomTheme && (
+          <form action="/api/admin/branding" method="POST">
+            <input type="hidden" name="action" value="reset_theme" />
+            <button
+              type="submit"
+              data-loading-text="Mengembalikan..."
+              class="inline-flex items-center justify-center min-h-[44px] px-3.5 py-1.5 rounded-control border border-brand-forest bg-white text-brand-ink text-xs font-bold hover:bg-brand-forest hover:text-white"
+            >
+              Pakai Tema Bawaan
+            </button>
+          </form>
+        )}
+      </div>
+
+      <form action="/api/admin/branding" method="POST" class="space-y-4">
+        <input type="hidden" name="action" value="update_theme" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {THEME_PRESETS.map((preset) => {
+            const isSelected = branding.themeId === preset.id;
+            return (
+              <label
+                class:list={[
+                  'flex flex-col justify-between gap-3 p-4 rounded-card border-2 transition-colors min-h-[44px]',
+                  isSelected
+                    ? 'border-brand-forest bg-brand-cream/80'
+                    : 'border-brand-stone/60 bg-white hover:border-brand-forest/60',
+                ]}
+              >
+                <div class="flex items-start gap-2.5">
+                  <input
+                    type="radio"
+                    name="theme_preset"
+                    value={preset.id}
+                    checked={isSelected}
+                    class="mt-0.5 w-5 h-5 shrink-0"
+                  />
+                  <div class="min-w-0 flex-1">
+                    <div class="flex flex-wrap items-center justify-between gap-1.5">
+                      <span class="text-sm font-extrabold text-brand-pine">{preset.name}</span>
+                      {isSelected && (
+                        <span class="px-2 py-0.5 rounded-control bg-brand-forest text-white text-[11px] font-bold">
+                          Aktif
+                        </span>
+                      )}
+                    </div>
+                    <p class="text-xs text-brand-muted mt-1">{preset.tagline}</p>
+                  </div>
+                </div>
+
+                <div class="flex items-center gap-1.5 pt-1" aria-hidden="true">
+                  <span
+                    class="w-7 h-7 rounded-control border border-black/10"
+                    style={`background-color:${preset.tokens.pine}`}
+                    title="Primer Gelap"
+                  />
+                  <span
+                    class="w-7 h-7 rounded-control border border-black/10"
+                    style={`background-color:${preset.tokens.forest}`}
+                    title="Aksi Utama"
+                  />
+                  <span
+                    class="w-7 h-7 rounded-control border border-black/10"
+                    style={`background-color:${preset.tokens.gevi}`}
+                    title="Aksen Sekunder"
+                  />
+                  <span
+                    class="w-7 h-7 rounded-control border border-black/10"
+                    style={`background-color:${preset.tokens.terracotta}`}
+                    title="Sorotan"
+                  />
+                  <span
+                    class="w-7 h-7 rounded-control border border-black/15"
+                    style={`background-color:${preset.tokens.cream}`}
+                    title="Latar Halaman"
+                  />
+                </div>
+              </label>
+            );
+          })}
+        </div>
+
+        <div>
+          <button
+            type="submit"
+            data-loading-text="Menerapkan tema..."
+            class="min-h-[48px] px-5 py-2.5 rounded-control bg-brand-forest text-white font-bold text-sm hover:bg-brand-ink"
+          >
+            Simpan Tema Warna
+          </button>
+        </div>
+      </form>
+    </section>
 
     <!-- Branding Customization (Logo + Login Background) -->
     <section

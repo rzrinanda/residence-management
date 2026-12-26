@@ -134,7 +134,7 @@ const currentReturnQuery = buildTableHref(tableSpec, tableState).split('?')[1] ?
     <header class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
       <div>
         <p class="text-xs font-bold uppercase tracking-wider text-brand-terracotta">
-          Panel Pengurus GVUB LCS
+          Panel Pengurus {Astro.locals.branding?.complexName ?? 'GVUB LCS'}
         </p>
         <h1 class="text-2xl sm:text-3xl font-extrabold text-brand-pine mt-1">
           Master Unit Rumah
@@ -194,7 +194,7 @@ const currentReturnQuery = buildTableHref(tableSpec, tableState).split('?')[1] ?
             </p>
             <p class="text-sm text-brand-muted mt-1">
               {summary.total === 0
-                ? 'Gunakan formulir Tambah Unit atau Impor Massal CSV di bawah untuk memasukkan 240 unit rumah GVUB LCS.'
+                ? `Gunakan formulir Tambah Unit atau Impor Massal CSV di bawah untuk memasukkan 240 unit rumah ${Astro.locals.branding?.complexName ?? 'GVUB LCS'}.`
                 : 'Ubah kata kunci pencarian atau klik Reset untuk menampilkan seluruh unit.'}
             </p>
           </div>
@@ -202,7 +202,7 @@ const currentReturnQuery = buildTableHref(tableSpec, tableState).split('?')[1] ?
           <div tabindex="0" role="region" aria-labelledby="houses-table-caption" class="table-wrapper">
             <table class="gvub-table">
               <caption id="houses-table-caption" class="visually-hidden">
-                Daftar unit rumah Perumahan GVUB LCS beserta status tagihan dan Kepala Keluarga
+                Daftar unit rumah Perumahan {Astro.locals.branding?.complexName ?? 'GVUB LCS'} beserta status tagihan dan Kepala Keluarga
               </caption>
               <thead>
                 <tr>
@@ -309,7 +309,7 @@ const currentReturnQuery = buildTableHref(tableSpec, tableState).split('?')[1] ?
           Tambah 1 Unit Rumah
         </h2>
         <p class="text-sm text-brand-muted mt-1">
-          Format blok dan nomor sesuai penomoran GVUB LCS, contoh: D1 No 2, B No 11, atau F4 No 3.
+          Format blok dan nomor sesuai penomoran {Astro.locals.branding?.complexName ?? 'GVUB LCS'}, contoh: D1 No 2, B No 11, atau F4 No 3.
         </p>
 
         <form action="/api/admin/houses" method="POST" class="mt-4 space-y-4">
