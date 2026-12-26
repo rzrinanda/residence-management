@@ -37,7 +37,8 @@ Aplikasi dibangun untuk operasional komplek perumahan skala 240+ unit rumah deng
   - Streaming biner langsung (`blob.stream()`) dengan `Cache-Control: private` pada `/api/media`, `/api/documents/[id]`, dan `/api/payments/proof/[id]`.
 - Komponen UI Bersama (`src/components/`):
   - `table/DataTableToolbar.astro`, `table/SortableTh.astro`, `table/PaginationNav.astro`: Standar tabel dinamis dengan sortir klik per kolom dan pilihan `10/20/30/50/100` baris (default `10`).
-  - `ArrearsCarousel.astro`: Carousel tunggakan ringan CSS scroll-snap dengan prioritas kartu unit user login, pause otomatis via `IntersectionObserver` dan `visibilitychange`, serta dukungan `prefers-reduced-motion`.
+  - `ArrearsCarousel.astro`: Carousel tunggakan ringan CSS scroll-snap dengan prioritas kartu unit user login, pause otomatis via `IntersectionObserver` dan `visibilitychange`, scrollbar tersembunyi, serta dukungan `prefers-reduced-motion`.
+  - Kontak Darurat Compact di Beranda (`src/pages/index.astro`): Baris ringkas dengan tombol Salin nomor ke clipboard dan ikon WhatsApp langsung berbasis `normalizeIndonesianPhone` (konversi otomatis awalan `0` menjadi `62`).
   - `CashflowChart.astro`: Grafik batang SVG 6 bulan yang selaras dengan variabel CSS 5 tema dinamis, 5 tingkat sumbu Y Rupiah, dan tooltip.
   - `WhatsAppReminderPanel.astro`: Antrean pengingat WA dengan template kustom dan anti-duplikat 24 jam.
   - `MediaPopupModal.astro`: Dialog modal native light-dismiss untuk gambar, video, nota, dan dokumen privat.

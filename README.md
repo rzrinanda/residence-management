@@ -12,7 +12,7 @@ Aplikasi web manajemen warga dan pengurus Perumahan GVUB LCS berbasis Astro 5 SS
 - Master 240+ Unit Rumah (`/admin/rumah`) dengan pengurutan alami (`B No 2`, `B No 11`, `D1 No 2`), pencarian, filter blok/status, sortir klik per kolom, pagination `10/20/30/50/100` (default `10`), impor CSV massal, dan status aktif/nonaktif untuk rumah kosong.
 
 ### 2. Informasi Komplek, Carousel Tunggakan, Darurat, dan Kepengurusan (Sprint 2 & Sprint 9)
-- Beranda warga (`/`) dengan ringkasan tagihan, carousel tunggakan auto-scroll ringan (`ArrearsCarousel.astro`) yang memprioritaskan kartu tunggakan unit user login di posisi pertama dan otomatis berhenti saat di luar layar atau `prefers-reduced-motion`, berita/pengumuman (gambar dan video MP4/WebM hingga 20 MB dengan `preload="none"`), kontak darurat, serta kartu Info Kepengurusan pop-up light-dismiss.
+- Beranda warga (`/`) dengan ringkasan tagihan, carousel tunggakan auto-scroll ringan (`ArrearsCarousel.astro`) yang memprioritaskan kartu tunggakan unit user login di posisi pertama dan otomatis berhenti saat di luar layar atau `prefers-reduced-motion`, berita/pengumuman (gambar dan video MP4/WebM hingga 20 MB dengan `preload="none"`), kontak darurat compact (dengan tombol salin nomor dan ikon WhatsApp otomatis konversi awalan `0` ke `62`), serta kartu Info Kepengurusan pop-up light-dismiss.
 - Manajemen berita, kontak darurat (`/admin/berita`), dan struktur pengurus (`/admin/pengurus`).
 
 ### 3. Data Keluarga, Foto Kepala Keluarga, Dokumen Privat, dan Kelengkapan Data (Sprint 3 & Sprint 9)
