@@ -19,6 +19,8 @@ export function evaluateProfileCompleteness(params: {
   phone: string;
   kkNumber: string;
   documents: Array<{ doc_type: string; verification_status: string }>;
+  avatarUrl?: string | null;
+  avatarStatus?: string | null;
 }): ProfileCompletenessResult {
   const cleanName = (params.fullName ?? '').trim();
   const hasRealName = cleanName.length >= 2 && !cleanName.startsWith('Kepala Keluarga ');
@@ -44,6 +46,23 @@ export function evaluateProfileCompleteness(params: {
   const ktp = docStatus('ktp');
   const kk = docStatus('kk');
   const photo = docStatus('photo');
+
+  const hasApprovedAvatar = Boolean((params.avatarUrl ?? '').trim());
+  const avStatus = (params.avatarStatus ?? 'none').trim();
+  let headPhotoCompleted = false;
+  let headPhotoStatusText = 'Belum diunggah';
+
+  if (hasApprovedAvatar && avStatus !== 'rejected') {
+    headPhotoCompleted = true;
+    headPhotoStatusText =
+      avStatus === 'pending' ? 'Aktif (pembaruan menunggu Admin)' : 'Disetujui Admin';
+  } else if (avStatus === 'pending') {
+    headPhotoCompleted = false;
+    headPhotoStatusText = 'Menunggu persetujuan Admin';
+  } else if (avStatus === 'rejected') {
+    headPhotoCompleted = false;
+    headPhotoStatusText = 'Ditolak, perlu unggah ulang';
+  }
 
   const items: CompletenessItem[] = [
     {
@@ -87,6 +106,13 @@ export function evaluateProfileCompleteness(params: {
       completed: photo.completed,
       statusText: photo.statusText,
       href: '/profil#doc-photo',
+    },
+    {
+      key: 'head_photo',
+      label: 'Foto Kepala Keluarga (disetujui Admin)',
+      completed: headPhotoCompleted,
+      statusText: headPhotoStatusText,
+      href: '/profil#kk-avatar-file',
     },
   ];
 

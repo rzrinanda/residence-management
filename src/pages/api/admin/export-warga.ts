@@ -17,7 +17,7 @@ export const GET: APIRoute = async ({ request, cookies, locals }) => {
   const { data: houses, error } = await supabase
     .from('houses')
     .select(
-      'display_label, status, occupancy_type, profiles:head_of_household_id(full_name, nik, phone, kk_number), household_members(id, is_active), resident_documents(doc_type, verification_status)',
+      'display_label, status, occupancy_type, profiles:head_of_household_id(full_name, nik, phone, kk_number, avatar_url, avatar_status), household_members(id, is_active), resident_documents(doc_type, verification_status)',
     )
     .order('block_prefix', { ascending: true })
     .order('block_num', { ascending: true })
@@ -48,7 +48,14 @@ export const GET: APIRoute = async ({ request, cookies, locals }) => {
     display_label: string;
     status: string;
     occupancy_type: string;
-    profiles: { full_name: string; nik: string | null; phone: string; kk_number: string } | null;
+    profiles: {
+      full_name: string;
+      nik: string | null;
+      phone: string;
+      kk_number: string;
+      avatar_url: string | null;
+      avatar_status: string | null;
+    } | null;
     household_members: Array<{ id: string; is_active: boolean }>;
     resident_documents: Array<{ doc_type: string; verification_status: string }>;
   }>) {
@@ -62,6 +69,8 @@ export const GET: APIRoute = async ({ request, cookies, locals }) => {
           phone: p.phone,
           kkNumber: p.kk_number,
           documents: row.resident_documents ?? [],
+          avatarUrl: p.avatar_url,
+          avatarStatus: p.avatar_status,
         }).percentage
       : 0;
 

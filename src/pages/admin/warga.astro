@@ -42,7 +42,15 @@ interface WargaHouseRow {
   status: 'active' | 'inactive';
   occupancy_type: 'owner' | 'tenant' | 'vacant';
   head_of_household_id: string | null;
-  profiles: { id: string; full_name: string; nik: string | null; phone: string; kk_number: string } | null;
+  profiles: {
+    id: string;
+    full_name: string;
+    nik: string | null;
+    phone: string;
+    kk_number: string;
+    avatar_url: string | null;
+    avatar_status: string | null;
+  } | null;
   house_users: Array<{
     user_id: string;
     member_role: 'head' | 'member';
@@ -64,7 +72,7 @@ if (supabase) {
     supabase
       .from('houses')
       .select(
-        'id, display_label, status, occupancy_type, head_of_household_id, profiles:head_of_household_id(id, full_name, nik, phone, kk_number), house_users(user_id, member_role, profiles:user_id(id, full_name, nik)), household_members(id, is_active), resident_documents(id, doc_type, verification_status)',
+        'id, display_label, status, occupancy_type, head_of_household_id, profiles:head_of_household_id(id, full_name, nik, phone, kk_number, avatar_url, avatar_status), house_users(user_id, member_role, profiles:user_id(id, full_name, nik)), household_members(id, is_active), resident_documents(id, doc_type, verification_status)',
       )
       .not('head_of_household_id', 'is', null)
       .order('block_prefix', { ascending: true })
@@ -93,6 +101,8 @@ const enrichedResidents = allResidents.map((item) => {
     phone: item.profiles?.phone ?? '',
     kkNumber: item.profiles?.kk_number ?? '',
     documents: item.resident_documents ?? [],
+    avatarUrl: item.profiles?.avatar_url ?? null,
+    avatarStatus: item.profiles?.avatar_status ?? 'none',
   });
   return { item, completeness };
 });

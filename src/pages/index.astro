@@ -164,7 +164,7 @@ if (supabase) {
       houseSummary.inactive = allHouses.filter((h) => h.status === 'inactive').length;
     }
   } else if (session.house) {
-    const [{ data: reqData }, { data: docRows }] = await Promise.all([
+    const [{ data: reqData }, { data: docRows }, { data: avatarRow }] = await Promise.all([
       supabase
         .from('house_status_requests')
         .select('id, target_status, reason, created_at')
@@ -175,6 +175,11 @@ if (supabase) {
         .from('resident_documents')
         .select('doc_type, verification_status')
         .eq('house_id', session.house.id),
+      supabase
+        .from('profiles')
+        .select('avatar_url, avatar_status')
+        .eq('id', session.profile.id)
+        .maybeSingle(),
     ]);
     pendingStatusReq = reqData;
     residentCompleteness = evaluateProfileCompleteness({
@@ -182,6 +187,8 @@ if (supabase) {
       phone: session.profile.phone,
       kkNumber: session.profile.kk_number,
       documents: (docRows ?? []) as Array<{ doc_type: string; verification_status: string }>,
+      avatarUrl: (avatarRow?.avatar_url as string | null) ?? null,
+      avatarStatus: (avatarRow?.avatar_status as string | null) ?? 'none',
     });
   }
 }
