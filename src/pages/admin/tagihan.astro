@@ -1,10 +1,22 @@
 ---
 import { isAdminRole } from '../../lib/auth';
 import AppShell from '../../layouts/AppShell.astro';
+import DataTableToolbar from '../../components/table/DataTableToolbar.astro';
+import PaginationNav from '../../components/table/PaginationNav.astro';
+import SortableTh from '../../components/table/SortableTh.astro';
 import WhatsAppReminderPanel, {
   type ReminderBillItem,
   type ReminderRecipient,
 } from '../../components/WhatsAppReminderPanel.astro';
+import {
+  BILLS_LEGACY_SORTS,
+  createBillsTableSpec,
+} from '../../application/tables/specs';
+import {
+  paginateItems,
+  parseTableQuery,
+  sortItemsByColumn,
+} from '../../core/table';
 import {
   DEFAULT_WA_REMINDER_TEMPLATE,
   INDONESIAN_MONTHS,
@@ -12,15 +24,6 @@ import {
   formatRupiah,
   formatTransferDateTime,
 } from '../../lib/billing';
-import {
-  ALLOWED_PAGE_SIZES,
-  paginateArray,
-  parsePageNumber,
-  parsePageSize,
-  parseSortKey,
-  sortBillItems,
-  type BillSortKey,
-} from '../../lib/pagination';
 import { createSupabaseServerClient } from '../../lib/supabase';
 
 const { session } = Astro.locals;
@@ -35,17 +38,9 @@ const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
 const now = new Date();
 const year = Number.parseInt(Astro.url.searchParams.get('year') ?? String(now.getFullYear()), 10) || now.getFullYear();
 const month = Number.parseInt(Astro.url.searchParams.get('month') ?? String(now.getMonth() + 1), 10) || now.getMonth() + 1;
-const BILL_SORTS: readonly BillSortKey[] = [
-  'unit_asc',
-  'unit_desc',
-  'total_desc',
-  'total_asc',
-  'status_asc',
-];
-const statusFilter = Astro.url.searchParams.get('status') ?? 'all';
-const billSortKey = parseSortKey(Astro.url.searchParams.get('sort'), BILL_SORTS, 'unit_asc');
-const billPageSize = parsePageSize(Astro.url.searchParams.get('per_page'));
-const billRequestedPage = parsePageNumber(Astro.url.searchParams.get('page'));
+const billTableSpec = createBillsTableSpec(month, year, INDONESIAN_MONTHS);
+const billTableState = parseTableQuery(Astro.url.searchParams, billTableSpec, BILLS_LEGACY_SORTS);
+const statusFilter = billTableState.filters.status;
 const notice = Astro.url.searchParams.get('notice') ?? '';
 const errorMsg = Astro.url.searchParams.get('error') ?? '';
 
@@ -247,19 +242,14 @@ const bankSummary =
     .map((b) => `${b.bank_name} ${b.account_number} a.n. ${b.account_holder}`)
     .join(' / ') || 'Lihat di menu Pembayaran portal warga';
 const paymentUrl = `${Astro.url.origin}/pembayaran`;
-const sortedBills = sortBillItems(bills, billSortKey);
-const pagedBills = paginateArray(sortedBills, billRequestedPage, billPageSize);
-
-function billPageHref(targetPage: number): string {
-  const qs = new URLSearchParams();
-  qs.set('month', String(month));
-  qs.set('year', String(year));
-  if (statusFilter !== 'all') qs.set('status', statusFilter);
-  if (billSortKey !== 'unit_asc') qs.set('sort', billSortKey);
-  if (billPageSize !== 10) qs.set('per_page', String(billPageSize));
-  if (targetPage > 1) qs.set('page', String(targetPage));
-  return `/admin/tagihan?${qs.toString()}#period-bills-heading`;
-}
+const sortedBills = sortItemsByColumn(
+  bills,
+  billTableState.sort,
+  billTableState.dir,
+  billTableSpec.columns,
+  'unit',
+);
+const pagedBills = paginateItems(sortedBills, billTableState.page, billTableState.pageSize);
 ---
 
 <AppShell
@@ -542,52 +532,19 @@ function billPageHref(targetPage: number): string {
 
     <!-- 3. Period Bills Table -->
     <section aria-labelledby="period-bills-heading" class="space-y-3">
-      <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+      <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2">
         <h2 id="period-bills-heading" class="text-lg font-bold text-brand-pine">
           3. Daftar Tagihan Periode {periodLabel} ({bills.length})
         </h2>
-
-        <search>
-          <form action="/admin/tagihan" method="GET" class="flex flex-wrap items-center gap-2">
-            <label for="f-month" class="visually-hidden">Bulan</label>
-            <select id="f-month" name="month" class="text-sm">
-              {INDONESIAN_MONTHS.map((mName, idx) => (
-                <option value={idx + 1} selected={idx + 1 === month}>{mName}</option>
-              ))}
-            </select>
-            <label for="f-year" class="visually-hidden">Tahun</label>
-            <input id="f-year" name="year" type="number" value={year} class="w-24 text-sm" />
-            <label for="f-status" class="visually-hidden">Status</label>
-            <select id="f-status" name="status" class="text-sm">
-              <option value="all" selected={statusFilter === 'all'}>Semua</option>
-              <option value="unpaid" selected={statusFilter === 'unpaid'}>Belum Bayar</option>
-              <option value="pending_verification" selected={statusFilter === 'pending_verification'}>Menunggu</option>
-              <option value="paid" selected={statusFilter === 'paid'}>Lunas</option>
-              <option value="rejected" selected={statusFilter === 'rejected'}>Ditolak</option>
-            </select>
-            <label for="f-sort" class="visually-hidden">Urutkan</label>
-            <select id="f-sort" name="sort" class="text-sm">
-              <option value="unit_asc" selected={billSortKey === 'unit_asc'}>Unit A - Z</option>
-              <option value="unit_desc" selected={billSortKey === 'unit_desc'}>Unit Z - A</option>
-              <option value="total_desc" selected={billSortKey === 'total_desc'}>Total Tertinggi</option>
-              <option value="total_asc" selected={billSortKey === 'total_asc'}>Total Terendah</option>
-              <option value="status_asc" selected={billSortKey === 'status_asc'}>Belum Bayar Dulu</option>
-            </select>
-            <label for="f-per-page" class="visually-hidden">Baris per halaman</label>
-            <select id="f-per-page" name="per_page" class="text-sm">
-              {ALLOWED_PAGE_SIZES.map((sz) => (
-                <option value={sz} selected={billPageSize === sz}>{sz} baris</option>
-              ))}
-            </select>
-            <button
-              type="submit"
-              class="min-h-[48px] px-4 py-2 rounded-control bg-brand-forest text-white text-sm font-bold"
-            >
-              Tampilkan
-            </button>
-          </form>
-        </search>
       </div>
+
+      <DataTableToolbar
+        spec={billTableSpec}
+        state={billTableState}
+        idPrefix="bills"
+        submitLabel="Tampilkan"
+        ariaLabel="Filter dan sortir tagihan bulanan"
+      />
 
       {
         bills.length === 0 ? (
@@ -602,11 +559,11 @@ function billPageHref(targetPage: number): string {
               </caption>
               <thead>
                 <tr>
-                  <th scope="col">Unit</th>
-                  <th scope="col">Rincian</th>
-                  <th scope="col">Total</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Kuitansi</th>
+                  <SortableTh spec={billTableSpec} state={billTableState} columnKey="unit" />
+                  <SortableTh spec={billTableSpec} state={billTableState} columnKey="air" />
+                  <SortableTh spec={billTableSpec} state={billTableState} columnKey="total" />
+                  <SortableTh spec={billTableSpec} state={billTableState} columnKey="status" />
+                  <SortableTh spec={billTableSpec} state={billTableState} columnKey="receipt" />
                 </tr>
               </thead>
               <tbody>
@@ -666,37 +623,14 @@ function billPageHref(targetPage: number): string {
         )
       }
 
-      {pagedBills.totalPages > 1 && (
-        <nav aria-label="Navigasi halaman daftar tagihan" class="flex items-center justify-between gap-3">
-          <a
-            href={pagedBills.page > 1 ? billPageHref(pagedBills.page - 1) : undefined}
-            aria-disabled={pagedBills.page <= 1 ? 'true' : undefined}
-            class:list={[
-              'inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-control border text-sm font-bold',
-              pagedBills.page > 1
-                ? 'bg-white border-brand-forest text-brand-ink hover:bg-brand-cream'
-                : 'bg-brand-cream/60 border-brand-stone text-brand-muted pointer-events-none',
-            ]}
-          >
-            Sebelumnya
-          </a>
-          <span class="text-sm font-semibold text-brand-muted">
-            Halaman {pagedBills.page} dari {pagedBills.totalPages} ({pagedBills.totalItems} tagihan)
-          </span>
-          <a
-            href={pagedBills.page < pagedBills.totalPages ? billPageHref(pagedBills.page + 1) : undefined}
-            aria-disabled={pagedBills.page >= pagedBills.totalPages ? 'true' : undefined}
-            class:list={[
-              'inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-control border text-sm font-bold',
-              pagedBills.page < pagedBills.totalPages
-                ? 'bg-white border-brand-forest text-brand-ink hover:bg-brand-cream'
-                : 'bg-brand-cream/60 border-brand-stone text-brand-muted pointer-events-none',
-            ]}
-          >
-            Berikutnya
-          </a>
-        </nav>
-      )}
+      <PaginationNav
+        spec={billTableSpec}
+        state={billTableState}
+        meta={pagedBills}
+        ariaLabel="Navigasi halaman daftar tagihan"
+        itemLabel="tagihan"
+        class=""
+      />
     </section>
 
     <!-- 4. Managed WhatsApp Billing Reminder Queue + Template -->

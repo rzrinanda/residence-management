@@ -1,13 +1,20 @@
 ---
 import { isAdminRole } from '../../lib/auth';
 import AppShell from '../../layouts/AppShell.astro';
+import DataTableToolbar from '../../components/table/DataTableToolbar.astro';
+import PaginationNav from '../../components/table/PaginationNav.astro';
+import SortableTh from '../../components/table/SortableTh.astro';
 import {
-  ALLOWED_PAGE_SIZES,
-  parsePageNumber,
-  parsePageSize,
-  parseSortKey,
-  type HouseSortKey,
-} from '../../lib/pagination';
+  HOUSES_LEGACY_SORTS,
+  HOUSES_TIE_BREAKER_DB,
+  createHousesTableSpec,
+} from '../../application/tables/specs';
+import {
+  buildPaginationMeta,
+  buildTableHref,
+  parseTableQuery,
+} from '../../core/table';
+import { applySupabaseColumnSort } from '../../infrastructure/supabase/table-query';
 import { createSupabaseServerClient } from '../../lib/supabase';
 import { maskNik } from '../../lib/domain';
 
@@ -20,16 +27,6 @@ if (!isAdminRole(session.profile.role)) {
 }
 
 const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
-const HOUSE_SORTS: readonly HouseSortKey[] = ['unit_asc', 'unit_desc', 'status_asc', 'status_desc'];
-const q = (Astro.url.searchParams.get('q') ?? '').trim();
-const statusFilter = Astro.url.searchParams.get('status') ?? 'all';
-const blockFilter = (Astro.url.searchParams.get('block') ?? '').trim().toUpperCase();
-const sortKey = parseSortKey(Astro.url.searchParams.get('sort'), HOUSE_SORTS, 'unit_asc');
-const pageSize = parsePageSize(Astro.url.searchParams.get('per_page'));
-const page = parsePageNumber(Astro.url.searchParams.get('page'));
-const from = (page - 1) * pageSize;
-const to = from + pageSize - 1;
-
 const notice = Astro.url.searchParams.get('notice') ?? '';
 const errorMsg = Astro.url.searchParams.get('error') ?? '';
 
@@ -52,51 +49,7 @@ let blockOptions: string[] = [];
 let pendingCount = 0;
 
 if (supabase) {
-  let query = supabase
-    .from('houses')
-    .select(
-      'id, block, house_number, display_label, status, occupancy_type, head_of_household_id, deactivated_reason, profiles:head_of_household_id(full_name, nik)',
-      { count: 'exact' },
-    );
-
-  if (sortKey === 'unit_desc') {
-    query = query
-      .order('block_prefix', { ascending: false })
-      .order('block_num', { ascending: false })
-      .order('house_number', { ascending: false });
-  } else if (sortKey === 'status_asc') {
-    query = query
-      .order('status', { ascending: true })
-      .order('block_prefix', { ascending: true })
-      .order('block_num', { ascending: true })
-      .order('house_number', { ascending: true });
-  } else if (sortKey === 'status_desc') {
-    query = query
-      .order('status', { ascending: false })
-      .order('block_prefix', { ascending: true })
-      .order('block_num', { ascending: true })
-      .order('house_number', { ascending: true });
-  } else {
-    query = query
-      .order('block_prefix', { ascending: true })
-      .order('block_num', { ascending: true })
-      .order('house_number', { ascending: true });
-  }
-
-  query = query.range(from, to);
-
-  if (statusFilter === 'active' || statusFilter === 'inactive') {
-    query = query.eq('status', statusFilter);
-  }
-  if (blockFilter) {
-    query = query.eq('block', blockFilter);
-  }
-  if (q) {
-    query = query.ilike('display_label', `%${q}%`);
-  }
-
-  const [housesRes, allSummaryRes, regPendingRes, statusPendingRes] = await Promise.all([
-    query,
+  const [allSummaryRes, regPendingRes, statusPendingRes] = await Promise.all([
     supabase
       .from('houses')
       .select('block, status, head_of_household_id')
@@ -112,11 +65,6 @@ if (supabase) {
       .eq('status', 'pending'),
   ]);
 
-  if (housesRes.data) {
-    houses = housesRes.data as unknown as HouseRow[];
-    totalFiltered = housesRes.count ?? houses.length;
-  }
-
   if (allSummaryRes.data) {
     const blocks = new Set<string>();
     summary.total = allSummaryRes.data.length;
@@ -128,33 +76,51 @@ if (supabase) {
     }
     blockOptions = Array.from(blocks);
   }
-
   pendingCount = (regPendingRes.count ?? 0) + (statusPendingRes.count ?? 0);
 }
 
-const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize));
-const currentReturnQuery = new URLSearchParams(
-  Object.entries({
-    q,
-    status: statusFilter,
-    block: blockFilter,
-    sort: sortKey !== 'unit_asc' ? sortKey : '',
-    per_page: pageSize !== 10 ? String(pageSize) : '',
-    page: page > 1 ? String(page) : '',
-  }).filter(([, val]) => val !== '' && val !== 'all'),
-).toString();
+const tableSpec = createHousesTableSpec(blockOptions);
+const tableState = parseTableQuery(Astro.url.searchParams, tableSpec, HOUSES_LEGACY_SORTS);
 
-function pageHref(targetPage: number): string {
-  const qs = new URLSearchParams();
-  if (q) qs.set('q', q);
-  if (statusFilter !== 'all') qs.set('status', statusFilter);
-  if (blockFilter) qs.set('block', blockFilter);
-  if (sortKey !== 'unit_asc') qs.set('sort', sortKey);
-  if (pageSize !== 10) qs.set('per_page', String(pageSize));
-  if (targetPage > 1) qs.set('page', String(targetPage));
-  const str = qs.toString();
-  return str ? `/admin/rumah?${str}` : '/admin/rumah';
+if (supabase) {
+  let query = supabase
+    .from('houses')
+    .select(
+      'id, block, house_number, display_label, status, occupancy_type, head_of_household_id, deactivated_reason, profiles:head_of_household_id(full_name, nik)',
+      { count: 'exact' },
+    );
+
+  const q = tableState.filters.q;
+  const statusFilter = tableState.filters.status;
+  const blockFilter = tableState.filters.block;
+
+  if (statusFilter === 'active' || statusFilter === 'inactive') {
+    query = query.eq('status', statusFilter);
+  }
+  if (blockFilter) {
+    query = query.eq('block', blockFilter);
+  }
+  if (q) {
+    query = query.ilike('display_label', `%${q}%`);
+  }
+
+  query = applySupabaseColumnSort(
+    query,
+    tableState.sort,
+    tableState.dir,
+    tableSpec.columns,
+    HOUSES_TIE_BREAKER_DB,
+  );
+
+  const housesRes = await query.range(tableState.from, tableState.to);
+  if (housesRes.data) {
+    houses = housesRes.data as unknown as HouseRow[];
+    totalFiltered = housesRes.count ?? houses.length;
+  }
 }
+
+const paginationMeta = buildPaginationMeta(totalFiltered, tableState.page, tableState.pageSize);
+const currentReturnQuery = buildTableHref(tableSpec, tableState).split('?')[1] ?? '';
 ---
 
 <AppShell
@@ -201,97 +167,20 @@ function pageHref(targetPage: number): string {
       )
     }
 
-    <!-- Filter & Search Bar -->
-    <search class="bg-white border border-brand-stone/70 rounded-card p-4">
-      <form action="/admin/rumah" method="GET" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
-        <div class="lg:col-span-3">
-          <label for="search-house" class="block text-xs font-bold text-brand-pine mb-1">
-            Cari Nomor Rumah
-          </label>
-          <input
-            id="search-house"
-            name="q"
-            type="search"
-            value={q}
-            placeholder="Contoh: D1 No 2 atau B No 11"
-            class="w-full"
-          />
-        </div>
-
-        <div class="lg:col-span-2">
-          <label for="filter-status" class="block text-xs font-bold text-brand-pine mb-1">
-            Status Tagihan
-          </label>
-          <select id="filter-status" name="status" class="w-full">
-            <option value="all" selected={statusFilter === 'all'}>Semua Status</option>
-            <option value="active" selected={statusFilter === 'active'}>Aktif (Masuk Tagihan)</option>
-            <option value="inactive" selected={statusFilter === 'inactive'}>Nonaktif (Rumah Kosong)</option>
-          </select>
-        </div>
-
-        <div class="lg:col-span-2">
-          <label for="filter-block" class="block text-xs font-bold text-brand-pine mb-1">
-            Blok
-          </label>
-          <select id="filter-block" name="block" class="w-full">
-            <option value="">Semua Blok</option>
-            {blockOptions.map((blk) => (
-              <option value={blk} selected={blockFilter === blk}>
-                Blok {blk}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div class="lg:col-span-2">
-          <label for="filter-sort" class="block text-xs font-bold text-brand-pine mb-1">
-            Urutkan
-          </label>
-          <select id="filter-sort" name="sort" class="w-full">
-            <option value="unit_asc" selected={sortKey === 'unit_asc'}>Unit A - Z</option>
-            <option value="unit_desc" selected={sortKey === 'unit_desc'}>Unit Z - A</option>
-            <option value="status_asc" selected={sortKey === 'status_asc'}>Aktif Dulu</option>
-            <option value="status_desc" selected={sortKey === 'status_desc'}>Nonaktif Dulu</option>
-          </select>
-        </div>
-
-        <div class="lg:col-span-1">
-          <label for="filter-per-page" class="block text-xs font-bold text-brand-pine mb-1">
-            Per Hal
-          </label>
-          <select id="filter-per-page" name="per_page" class="w-full">
-            {ALLOWED_PAGE_SIZES.map((sz) => (
-              <option value={sz} selected={pageSize === sz}>
-                {sz}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div class="lg:col-span-2 flex gap-2">
-          <button
-            type="submit"
-            class="flex-1 min-h-[48px] px-4 py-2 rounded-control bg-brand-forest text-white font-bold text-sm hover:bg-brand-ink"
-          >
-            Filter
-          </button>
-          {(q || statusFilter !== 'all' || blockFilter || sortKey !== 'unit_asc' || pageSize !== 10) && (
-            <a
-              href="/admin/rumah"
-              class="inline-flex items-center justify-center min-h-[48px] px-3 py-2 rounded-control border border-brand-stone text-brand-pine font-semibold text-sm hover:bg-brand-cream"
-            >
-              Reset
-            </a>
-          )}
-        </div>
-      </form>
-    </search>
+    <!-- Dynamic Filter, Sort & Page Size Bar -->
+    <DataTableToolbar
+      spec={tableSpec}
+      state={tableState}
+      idPrefix="house"
+      submitLabel="Filter"
+      ariaLabel="Filter dan sortir master unit rumah"
+    />
 
     <!-- Responsive Data Table (Sticky headers on desktop, stacked cards on mobile) -->
     <section aria-labelledby="houses-table-heading">
       <div class="flex items-center justify-between gap-2 mb-2.5">
         <h2 id="houses-table-heading" class="text-base font-bold text-brand-pine">
-          Daftar Unit ({totalFiltered} hasil, halaman {page} dari {totalPages})
+          Daftar Unit ({paginationMeta.totalItems} hasil, halaman {paginationMeta.page} dari {paginationMeta.totalPages})
         </h2>
       </div>
 
@@ -317,9 +206,9 @@ function pageHref(targetPage: number): string {
               </caption>
               <thead>
                 <tr>
-                  <th scope="col">Unit Rumah</th>
-                  <th scope="col">Status Tagihan</th>
-                  <th scope="col">Kepala Keluarga</th>
+                  <SortableTh spec={tableSpec} state={tableState} columnKey="unit" />
+                  <SortableTh spec={tableSpec} state={tableState} columnKey="status" />
+                  <SortableTh spec={tableSpec} state={tableState} columnKey="head" />
                   <th scope="col">Aksi</th>
                 </tr>
               </thead>
@@ -404,39 +293,13 @@ function pageHref(targetPage: number): string {
         )
       }
 
-      {
-        totalPages > 1 && (
-          <nav aria-label="Navigasi halaman daftar rumah" class="mt-4 flex items-center justify-between gap-3">
-            <a
-              href={page > 1 ? pageHref(page - 1) : undefined}
-              aria-disabled={page <= 1 ? 'true' : undefined}
-              class:list={[
-                'inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-control border text-sm font-bold',
-                page > 1
-                  ? 'bg-white border-brand-forest text-brand-ink hover:bg-brand-cream'
-                  : 'bg-brand-cream/60 border-brand-stone text-brand-muted pointer-events-none',
-              ]}
-            >
-              Sebelumnya
-            </a>
-            <span class="text-sm font-semibold text-brand-muted">
-              Halaman {page} dari {totalPages}
-            </span>
-            <a
-              href={page < totalPages ? pageHref(page + 1) : undefined}
-              aria-disabled={page >= totalPages ? 'true' : undefined}
-              class:list={[
-                'inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-control border text-sm font-bold',
-                page < totalPages
-                  ? 'bg-white border-brand-forest text-brand-ink hover:bg-brand-cream'
-                  : 'bg-brand-cream/60 border-brand-stone text-brand-muted pointer-events-none',
-              ]}
-            >
-              Berikutnya
-            </a>
-          </nav>
-        )
-      }
+      <PaginationNav
+        spec={tableSpec}
+        state={tableState}
+        meta={paginationMeta}
+        ariaLabel="Navigasi halaman daftar rumah"
+        itemLabel="unit"
+      />
     </section>
 
     <!-- Add Single Unit & Bulk CSV Import (240+ houses) -->

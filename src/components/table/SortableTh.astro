@@ -1,0 +1,63 @@
+---
+import {
+  buildTableHref,
+  getNextColumnSort,
+  type TableQuerySpec,
+  type TableQueryState,
+} from '../../core/table';
+
+interface Props {
+  spec: TableQuerySpec<any>;
+  state: TableQueryState;
+  columnKey: string;
+  label?: string;
+  class?: string;
+}
+
+const { spec, state, columnKey, label, class: className } = Astro.props;
+const colDef = spec.columns.find((c) => c.key === columnKey);
+const displayLabel = label ?? colDef?.label ?? columnKey;
+const isActive = state.sort === columnKey;
+const nextSort = getNextColumnSort(spec, state, columnKey);
+const href = buildTableHref(spec, state, {
+  sort: nextSort.sort,
+  dir: nextSort.dir,
+  page: 1,
+});
+const ariaSort = isActive
+  ? state.dir === 'asc'
+    ? 'ascending'
+    : 'descending'
+  : 'none';
+const titleHint = isActive
+  ? state.dir === 'asc'
+    ? `Urutkan ${displayLabel} menurun`
+    : `Urutkan ${displayLabel} menaik`
+  : `Urutkan berdasarkan ${displayLabel}`;
+---
+
+<th scope="col" aria-sort={ariaSort} class={className}>
+  <a
+    href={href}
+    title={titleHint}
+    class:list={[
+      'inline-flex items-center gap-1.5 min-h-[44px] -my-2 py-1 group transition-colors',
+      isActive
+        ? 'text-brand-forest font-extrabold'
+        : 'text-brand-pine hover:text-brand-forest font-bold',
+    ]}
+  >
+    <span>{displayLabel}</span>
+    <span
+      aria-hidden="true"
+      class:list={[
+        'inline-flex items-center justify-center w-4 h-4 text-[11px] leading-none rounded',
+        isActive
+          ? 'bg-brand-forest text-white'
+          : 'text-brand-muted/70 group-hover:text-brand-forest',
+      ]}
+    >
+      {isActive ? (state.dir === 'asc' ? '↑' : '↓') : '↕'}
+    </span>
+  </a>
+</th>

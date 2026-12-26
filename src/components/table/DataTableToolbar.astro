@@ -1,0 +1,158 @@
+---
+import {
+  ALLOWED_PAGE_SIZES,
+  hasActiveTableControls,
+  type TableQuerySpec,
+  type TableQueryState,
+} from '../../core/table';
+
+interface Props {
+  spec: TableQuerySpec<any>;
+  state: TableQueryState;
+  idPrefix: string;
+  submitLabel?: string;
+  ariaLabel?: string;
+  /** Optional hidden fields to preserve extra context (like kelengkapan pill or period) */
+  hiddenFields?: Record<string, string>;
+}
+
+const {
+  spec,
+  state,
+  idPrefix,
+  submitLabel = 'Terapkan',
+  ariaLabel = 'Filter dan sortir data',
+  hiddenFields = {},
+} = Astro.props;
+
+const sizeParam = spec.pageSizeParam ?? 'per_page';
+const showReset = hasActiveTableControls(spec, state);
+
+const resetQs = new URLSearchParams();
+for (const [k, v] of Object.entries(spec.fixedParams ?? {})) {
+  if (v !== '') resetQs.set(k, v);
+}
+const resetHash = spec.anchor ? `#${spec.anchor.replace(/^#/, '')}` : '';
+const resetHref = resetQs.toString()
+  ? `${spec.basePath}?${resetQs.toString()}${resetHash}`
+  : `${spec.basePath}${resetHash}`;
+
+const filterFieldNames = new Set((spec.filters ?? []).map((f) => f.name));
+const mergedHidden: Record<string, string> = Object.fromEntries(
+  Object.entries({
+    ...(spec.fixedParams ?? {}),
+    ...hiddenFields,
+  }).filter(([k, v]) => v !== '' && !filterFieldNames.has(k)),
+);
+---
+
+<search class="bg-white border border-brand-stone/70 rounded-card p-4" aria-label={ariaLabel}>
+  <form
+    action={spec.anchor ? `${spec.basePath}#${spec.anchor.replace(/^#/, '')}` : spec.basePath}
+    method="GET"
+    class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end"
+  >
+    {
+      Object.entries(mergedHidden).map(([k, v]) =>
+        v !== '' ? <input type="hidden" name={k} value={v} /> : null,
+      )
+    }
+
+    {
+      (spec.filters ?? []).map((field) => {
+        const inputId = `${idPrefix}-${field.name}`;
+        const val = state.filters[field.name] ?? field.defaultValue ?? '';
+        const spanClass = field.colSpanClass ?? 'lg:col-span-2';
+        return (
+          <div class={spanClass}>
+            <label for={inputId} class="block text-xs font-bold text-brand-pine mb-1">
+              {field.label}
+            </label>
+            {field.type === 'search' || field.type === 'number' ? (
+              <input
+                id={inputId}
+                name={field.name}
+                type={field.type}
+                value={val}
+                placeholder={field.placeholder ?? ''}
+                class="w-full"
+              />
+            ) : (
+              <select id={inputId} name={field.name} class="w-full">
+                {(field.options ?? []).map((opt) => (
+                  <option value={opt.value} selected={val === opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        );
+      })
+    }
+
+    <div class="lg:col-span-2">
+      <label for={`${idPrefix}-sort`} class="block text-xs font-bold text-brand-pine mb-1">
+        Urutkan Kolom
+      </label>
+      <select id={`${idPrefix}-sort`} name="sort" class="w-full">
+        {
+          spec.columns.map((col) => (
+            <option value={col.key} selected={state.sort === col.key}>
+              {col.label}
+            </option>
+          ))
+        }
+      </select>
+    </div>
+
+    <div class="lg:col-span-2">
+      <label for={`${idPrefix}-dir`} class="block text-xs font-bold text-brand-pine mb-1">
+        Arah
+      </label>
+      <select id={`${idPrefix}-dir`} name="dir" class="w-full">
+        <option value="asc" selected={state.dir === 'asc'}>Naik (A - Z / Kecil)</option>
+        <option value="desc" selected={state.dir === 'desc'}>Turun (Z - A / Besar)</option>
+      </select>
+    </div>
+
+    <div class="lg:col-span-1">
+      <label for={`${idPrefix}-size`} class="block text-xs font-bold text-brand-pine mb-1">
+        Per Hal
+      </label>
+      <select id={`${idPrefix}-size`} name={sizeParam} class="w-full">
+        {
+          ALLOWED_PAGE_SIZES.map((sz) => (
+            <option value={sz} selected={state.pageSize === sz}>
+              {sz}
+            </option>
+          ))
+        }
+      </select>
+    </div>
+
+    <div class="sm:col-span-2 lg:col-span-12 flex flex-wrap items-center justify-between gap-2 pt-1">
+      <p class="text-[11px] text-brand-muted">
+        Tips: klik judul kolom pada tabel untuk langsung membalik urutan naik atau turun.
+      </p>
+      <div class="flex gap-2">
+        <button
+          type="submit"
+          class="min-h-[44px] px-5 py-2 rounded-control bg-brand-forest text-white text-sm font-bold hover:bg-brand-ink"
+        >
+          {submitLabel}
+        </button>
+        {
+          showReset && (
+            <a
+              href={resetHref}
+              class="inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-control border border-brand-stone bg-white text-brand-pine text-sm font-semibold hover:bg-brand-cream"
+            >
+              Reset
+            </a>
+          )
+        }
+      </div>
+    </div>
+  </form>
+</search>

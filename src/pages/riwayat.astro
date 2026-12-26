@@ -1,11 +1,16 @@
 ---
 import AppShell from '../layouts/AppShell.astro';
+import DataTableToolbar from '../components/table/DataTableToolbar.astro';
+import PaginationNav from '../components/table/PaginationNav.astro';
+import SortableTh from '../components/table/SortableTh.astro';
 import {
-  CHANGE_CATEGORY_LABELS,
-  buildHistoryHref,
-  parseHistoryQuery,
-  type ChangeCategory,
-} from '../lib/history';
+  HISTORY_LEGACY_SORTS,
+  HISTORY_TIE_BREAKER_DB,
+  createUserHistoryTableSpec,
+} from '../application/tables/specs';
+import { buildPaginationMeta, parseTableQuery } from '../core/table';
+import { applySupabaseColumnSort } from '../infrastructure/supabase/table-query';
+import { CHANGE_CATEGORY_LABELS, type ChangeCategory } from '../lib/history';
 import { createSupabaseServerClient } from '../lib/supabase';
 
 const { session } = Astro.locals;
@@ -14,7 +19,8 @@ if (!session.profile) {
 }
 
 const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
-const hq = parseHistoryQuery(Astro.url.searchParams);
+const tableSpec = createUserHistoryTableSpec();
+const tableState = parseTableQuery(Astro.url.searchParams, tableSpec, HISTORY_LEGACY_SORTS);
 
 interface ChangeLogRow {
   id: string;
@@ -34,29 +40,27 @@ if (supabase && session.house) {
     .select('id, category, action, summary, is_read_by_admin, created_at', { count: 'exact' })
     .eq('house_id', session.house.id);
 
-  if (hq.category !== 'all') {
-    query = query.eq('category', hq.category);
+  if (tableState.filters.category && tableState.filters.category !== 'all') {
+    query = query.eq('category', tableState.filters.category);
   }
-  if (hq.q) {
-    query = query.ilike('summary', `%${hq.q}%`);
-  }
-
-  if (hq.sort === 'oldest') {
-    query = query.order('created_at', { ascending: true });
-  } else if (hq.sort === 'category_asc') {
-    query = query.order('category', { ascending: true }).order('created_at', { ascending: false });
-  } else if (hq.sort === 'category_desc') {
-    query = query.order('category', { ascending: false }).order('created_at', { ascending: false });
-  } else {
-    query = query.order('created_at', { ascending: false });
+  if (tableState.filters.q) {
+    query = query.ilike('summary', `%${tableState.filters.q}%`);
   }
 
-  const { data, count } = await query.range(hq.from, hq.to);
+  query = applySupabaseColumnSort(
+    query,
+    tableState.sort,
+    tableState.dir,
+    tableSpec.columns,
+    HISTORY_TIE_BREAKER_DB,
+  );
+
+  const { data, count } = await query.range(tableState.from, tableState.to);
   if (data) logs = data as ChangeLogRow[];
   totalCount = count ?? logs.length;
 }
 
-const totalPages = Math.max(1, Math.ceil(totalCount / hq.pageSize));
+const paginationMeta = buildPaginationMeta(totalCount, tableState.page, tableState.pageSize);
 const dateFmt = new Intl.DateTimeFormat('id-ID', {
   dateStyle: 'medium',
   timeStyle: 'short',
@@ -82,68 +86,18 @@ const dateFmt = new Intl.DateTimeFormat('id-ID', {
       </p>
     </header>
 
-    <!-- Filter, Sort & Page Size Controls -->
-    <search class="bg-white border border-brand-stone/70 rounded-card p-4">
-      <form action="/riwayat" method="GET" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
-        <div class="lg:col-span-4">
-          <label for="rh-q" class="block text-xs font-bold text-brand-pine mb-1">Cari Keterangan</label>
-          <input id="rh-q" name="q" type="search" value={hq.q} placeholder="Contoh: KTP, kontrak, penghuni" class="w-full" />
-        </div>
-
-        <div class="lg:col-span-2">
-          <label for="rh-cat" class="block text-xs font-bold text-brand-pine mb-1">Kategori</label>
-          <select id="rh-cat" name="category" class="w-full">
-            <option value="all" selected={hq.category === 'all'}>Semua</option>
-            {Object.entries(CHANGE_CATEGORY_LABELS).map(([k, label]) => (
-              <option value={k} selected={hq.category === k}>{label}</option>
-            ))}
-          </select>
-        </div>
-
-        <div class="lg:col-span-3">
-          <label for="rh-sort" class="block text-xs font-bold text-brand-pine mb-1">Urutkan</label>
-          <select id="rh-sort" name="sort" class="w-full">
-            <option value="newest" selected={hq.sort === 'newest'}>Terbaru</option>
-            <option value="oldest" selected={hq.sort === 'oldest'}>Terlama</option>
-            <option value="category_asc" selected={hq.sort === 'category_asc'}>Kategori A - Z</option>
-            <option value="category_desc" selected={hq.sort === 'category_desc'}>Kategori Z - A</option>
-          </select>
-        </div>
-
-        <div class="lg:col-span-1">
-          <label for="rh-limit" class="block text-xs font-bold text-brand-pine mb-1">Per Hal</label>
-          <select id="rh-limit" name="limit" class="w-full">
-            <option value="10" selected={hq.pageSize === 10}>10</option>
-            <option value="20" selected={hq.pageSize === 20}>20</option>
-            <option value="30" selected={hq.pageSize === 30}>30</option>
-            <option value="50" selected={hq.pageSize === 50}>50</option>
-            <option value="100" selected={hq.pageSize === 100}>100</option>
-          </select>
-        </div>
-
-        <div class="lg:col-span-2 flex gap-2">
-          <button
-            type="submit"
-            class="flex-1 min-h-[48px] px-4 py-2 rounded-control bg-brand-forest text-white text-sm font-bold hover:bg-brand-ink"
-          >
-            Terapkan
-          </button>
-          {(hq.q || hq.category !== 'all' || hq.sort !== 'newest' || hq.pageSize !== 10) && (
-            <a
-              href="/riwayat"
-              class="inline-flex items-center justify-center min-h-[48px] px-3 py-2 rounded-control border border-brand-stone text-brand-pine text-sm font-semibold"
-            >
-              Reset
-            </a>
-          )}
-        </div>
-      </form>
-    </search>
+    <!-- Dynamic Filter, Sort & Page Size Controls -->
+    <DataTableToolbar
+      spec={tableSpec}
+      state={tableState}
+      idPrefix="rh"
+      ariaLabel="Filter dan sortir riwayat perubahan data Anda"
+    />
 
     <!-- Paginated Results -->
     <section aria-labelledby="rh-list-heading" class="space-y-3">
       <h2 id="rh-list-heading" class="text-sm font-bold text-brand-muted">
-        Menampilkan {logs.length} dari {totalCount} catatan (Halaman {hq.page} dari {totalPages})
+        Menampilkan {logs.length} dari {paginationMeta.totalItems} catatan (Halaman {paginationMeta.page} dari {paginationMeta.totalPages})
       </h2>
 
       {
@@ -159,10 +113,10 @@ const dateFmt = new Intl.DateTimeFormat('id-ID', {
               </caption>
               <thead>
                 <tr>
-                  <th scope="col">Waktu</th>
-                  <th scope="col">Kategori</th>
-                  <th scope="col">Ringkasan Perubahan</th>
-                  <th scope="col">Status Admin</th>
+                  <SortableTh spec={tableSpec} state={tableState} columnKey="created_at" />
+                  <SortableTh spec={tableSpec} state={tableState} columnKey="category" />
+                  <SortableTh spec={tableSpec} state={tableState} columnKey="summary" />
+                  <SortableTh spec={tableSpec} state={tableState} columnKey="is_read_by_admin" />
                 </tr>
               </thead>
               <tbody>
@@ -197,59 +151,14 @@ const dateFmt = new Intl.DateTimeFormat('id-ID', {
         )
       }
 
-      {
-        totalPages > 1 && (
-          <nav aria-label="Navigasi halaman riwayat" class="flex items-center justify-between gap-3 pt-2">
-            <a
-              href={
-                hq.page > 1
-                  ? buildHistoryHref('/riwayat', {
-                      page: hq.page - 1,
-                      limit: hq.pageSize,
-                      category: hq.category,
-                      q: hq.q,
-                      sort: hq.sort,
-                    })
-                  : undefined
-              }
-              aria-disabled={hq.page <= 1 ? 'true' : undefined}
-              class:list={[
-                'inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-control border text-sm font-bold',
-                hq.page > 1
-                  ? 'bg-white border-brand-forest text-brand-ink hover:bg-brand-cream'
-                  : 'bg-brand-cream/60 border-brand-stone text-brand-muted pointer-events-none',
-              ]}
-            >
-              Sebelumnya
-            </a>
-            <span class="text-sm font-semibold text-brand-muted">
-              Halaman {hq.page} dari {totalPages}
-            </span>
-            <a
-              href={
-                hq.page < totalPages
-                  ? buildHistoryHref('/riwayat', {
-                      page: hq.page + 1,
-                      limit: hq.pageSize,
-                      category: hq.category,
-                      q: hq.q,
-                      sort: hq.sort,
-                    })
-                  : undefined
-              }
-              aria-disabled={hq.page >= totalPages ? 'true' : undefined}
-              class:list={[
-                'inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-control border text-sm font-bold',
-                hq.page < totalPages
-                  ? 'bg-white border-brand-forest text-brand-ink hover:bg-brand-cream'
-                  : 'bg-brand-cream/60 border-brand-stone text-brand-muted pointer-events-none',
-              ]}
-            >
-              Berikutnya
-            </a>
-          </nav>
-        )
-      }
+      <PaginationNav
+        spec={tableSpec}
+        state={tableState}
+        meta={paginationMeta}
+        ariaLabel="Navigasi halaman riwayat"
+        itemLabel="catatan"
+        class="pt-2"
+      />
     </section>
   </div>
 </AppShell>

@@ -1,18 +1,21 @@
 ---
 import AppShell from '../../layouts/AppShell.astro';
+import DataTableToolbar from '../../components/table/DataTableToolbar.astro';
+import PaginationNav from '../../components/table/PaginationNav.astro';
+import SortableTh from '../../components/table/SortableTh.astro';
+import {
+  AUDIT_LEGACY_SORTS,
+  AUDIT_TIE_BREAKER_DB,
+  createAuditLogTableSpec,
+} from '../../application/tables/specs';
+import { buildPaginationMeta, parseTableQuery } from '../../core/table';
+import { applySupabaseColumnSort } from '../../infrastructure/supabase/table-query';
 import { isSuperAdminRole } from '../../lib/auth';
 import {
   AUDIT_OP_LABELS,
   AUDIT_TABLE_LABELS,
   formatAuditTimestampMs,
 } from '../../lib/menu-config';
-import {
-  ALLOWED_PAGE_SIZES,
-  parsePageNumber,
-  parsePageSize,
-  parseSortKey,
-  type AuditSortKey,
-} from '../../lib/pagination';
 import { createSupabaseServerClient } from '../../lib/supabase';
 
 const { session } = Astro.locals;
@@ -24,14 +27,11 @@ if (!isSuperAdminRole(session.profile.role)) {
 }
 
 const supabase = createSupabaseServerClient(Astro.request, Astro.cookies);
-
-const AUDIT_SORTS: readonly AuditSortKey[] = ['newest', 'oldest', 'table_asc', 'actor_asc'];
-const pageSize = parsePageSize(Astro.url.searchParams.get('per_page'));
-const page = parsePageNumber(Astro.url.searchParams.get('page'));
-const tableFilter = (Astro.url.searchParams.get('table') ?? 'all').trim();
-const opFilter = (Astro.url.searchParams.get('op') ?? 'all').trim();
-const actorSearch = (Astro.url.searchParams.get('q') ?? '').trim().slice(0, 80);
-const sortDir = parseSortKey(Astro.url.searchParams.get('sort'), AUDIT_SORTS, 'newest');
+const tableSpec = createAuditLogTableSpec();
+const tableState = parseTableQuery(Astro.url.searchParams, tableSpec, AUDIT_LEGACY_SORTS);
+const tableFilter = tableState.filters.table;
+const opFilter = tableState.filters.op;
+const actorSearch = tableState.filters.q;
 
 interface AuditLogRow {
   id: string;
@@ -66,37 +66,21 @@ if (supabase) {
     query = query.ilike('actor_name', `%${actorSearch}%`);
   }
 
-  const from = (page - 1) * pageSize;
-  const to = from + pageSize - 1;
+  query = applySupabaseColumnSort(
+    query,
+    tableState.sort,
+    tableState.dir,
+    tableSpec.columns,
+    AUDIT_TIE_BREAKER_DB,
+  );
 
-  if (sortDir === 'oldest') {
-    query = query.order('occurred_at', { ascending: true });
-  } else if (sortDir === 'table_asc') {
-    query = query.order('table_name', { ascending: true }).order('occurred_at', { ascending: false });
-  } else if (sortDir === 'actor_asc') {
-    query = query.order('actor_name', { ascending: true }).order('occurred_at', { ascending: false });
-  } else {
-    query = query.order('occurred_at', { ascending: false });
-  }
-
-  const { data, count } = await query.range(from, to);
+  const { data, count } = await query.range(tableState.from, tableState.to);
 
   if (data) logs = data as AuditLogRow[];
   totalCount = count ?? 0;
 }
 
-const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
-
-function buildPageUrl(targetPage: number): string {
-  const qs = new URLSearchParams();
-  qs.set('page', String(targetPage));
-  if (pageSize !== 10) qs.set('per_page', String(pageSize));
-  if (tableFilter !== 'all') qs.set('table', tableFilter);
-  if (opFilter !== 'all') qs.set('op', opFilter);
-  if (actorSearch) qs.set('q', actorSearch);
-  if (sortDir !== 'newest') qs.set('sort', sortDir);
-  return `/admin/audit-log?${qs.toString()}`;
-}
+const paginationMeta = buildPaginationMeta(totalCount, tableState.page, tableState.pageSize);
 
 function summarizeChangedFields(row: AuditLogRow): string {
   if (row.operation === 'INSERT') {
@@ -138,80 +122,17 @@ function summarizeChangedFields(row: AuditLogRow): string {
       </p>
     </header>
 
-    <!-- Filter & Sort Controls -->
-    <section class="bg-white border border-brand-stone/70 rounded-card p-4" aria-label="Filter audit log">
-      <form action="/admin/audit-log" method="GET" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
-        <div>
-          <label for="al-table" class="block text-xs font-bold text-brand-pine mb-1">Tabel Data</label>
-          <select id="al-table" name="table" class="w-full text-sm">
-            <option value="all" selected={tableFilter === 'all'}>Semua Tabel</option>
-            {Object.entries(AUDIT_TABLE_LABELS).map(([k, label]) => (
-              <option value={k} selected={tableFilter === k}>{label}</option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label for="al-op" class="block text-xs font-bold text-brand-pine mb-1">Aksi</label>
-          <select id="al-op" name="op" class="w-full text-sm">
-            <option value="all" selected={opFilter === 'all'}>Semua Aksi</option>
-            <option value="INSERT" selected={opFilter === 'INSERT'}>Tambah (INSERT)</option>
-            <option value="UPDATE" selected={opFilter === 'UPDATE'}>Ubah (UPDATE)</option>
-            <option value="DELETE" selected={opFilter === 'DELETE'}>Hapus (DELETE)</option>
-          </select>
-        </div>
-
-        <div>
-          <label for="al-actor" class="block text-xs font-bold text-brand-pine mb-1">Nama Pengguna</label>
-          <input
-            id="al-actor"
-            name="q"
-            type="search"
-            value={actorSearch}
-            placeholder="Cari aktor..."
-            class="w-full text-sm"
-          />
-        </div>
-
-        <div>
-          <label for="al-sort" class="block text-xs font-bold text-brand-pine mb-1">Urutan</label>
-          <select id="al-sort" name="sort" class="w-full text-sm">
-            <option value="newest" selected={sortDir === 'newest'}>Terbaru</option>
-            <option value="oldest" selected={sortDir === 'oldest'}>Terlama</option>
-            <option value="table_asc" selected={sortDir === 'table_asc'}>Tabel A - Z</option>
-            <option value="actor_asc" selected={sortDir === 'actor_asc'}>Pelaku A - Z</option>
-          </select>
-        </div>
-
-        <div>
-          <label for="al-per-page" class="block text-xs font-bold text-brand-pine mb-1">Tampilkan</label>
-          <select id="al-per-page" name="per_page" class="w-full text-sm">
-            {ALLOWED_PAGE_SIZES.map((sz) => (
-              <option value={sz} selected={pageSize === sz}>{sz} baris</option>
-            ))}
-          </select>
-        </div>
-
-        <div class="flex gap-2">
-          <button
-            type="submit"
-            class="flex-1 min-h-[48px] px-4 py-2 rounded-control bg-brand-forest text-white text-sm font-bold hover:bg-brand-ink"
-          >
-            Terapkan
-          </button>
-          <a
-            href="/admin/audit-log"
-            class="inline-flex items-center justify-center min-h-[48px] px-3 py-2 rounded-control border border-brand-stone bg-white text-xs font-bold text-brand-muted hover:border-brand-forest"
-          >
-            Reset
-          </a>
-        </div>
-      </form>
-    </section>
+    <!-- Dynamic Filter, Sort & Page Size Controls -->
+    <DataTableToolbar
+      spec={tableSpec}
+      state={tableState}
+      idPrefix="al"
+      ariaLabel="Filter dan sortir audit log"
+    />
 
     <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-brand-muted">
       <span>
-        Total tercatat: <strong class="text-brand-pine">{totalCount}</strong> transaksi &middot; Halaman {page} dari {totalPages}
+        Total tercatat: <strong class="text-brand-pine">{paginationMeta.totalItems}</strong> transaksi &middot; Halaman {paginationMeta.page} dari {paginationMeta.totalPages}
       </span>
     </div>
 
@@ -227,9 +148,9 @@ function summarizeChangedFields(row: AuditLogRow): string {
           </caption>
           <thead>
             <tr>
-              <th scope="col">Waktu (WIB + ms)</th>
-              <th scope="col">Aksi &amp; Tabel</th>
-              <th scope="col">Pelaku</th>
+              <SortableTh spec={tableSpec} state={tableState} columnKey="occurred_at" />
+              <SortableTh spec={tableSpec} state={tableState} columnKey="table_name" label="Aksi & Tabel" />
+              <SortableTh spec={tableSpec} state={tableState} columnKey="actor_name" />
               <th scope="col">Ringkasan &amp; Detail Data</th>
             </tr>
           </thead>
@@ -295,38 +216,13 @@ function summarizeChangedFields(row: AuditLogRow): string {
       </div>
     )}
 
-    {totalPages > 1 && (
-      <nav aria-label="Navigasi halaman audit log" class="flex items-center justify-between gap-3">
-        {page > 1 ? (
-          <a
-            href={buildPageUrl(page - 1)}
-            class="inline-flex items-center min-h-[44px] px-4 py-2 rounded-control border border-brand-forest bg-white text-brand-ink text-xs font-bold hover:bg-brand-cream"
-          >
-            Sebelumnya
-          </a>
-        ) : (
-          <span class="min-h-[44px] inline-flex items-center px-4 text-xs text-brand-muted">
-            Sebelumnya
-          </span>
-        )}
-
-        <span class="text-xs font-bold text-brand-pine">
-          Halaman {page} / {totalPages}
-        </span>
-
-        {page < totalPages ? (
-          <a
-            href={buildPageUrl(page + 1)}
-            class="inline-flex items-center min-h-[44px] px-4 py-2 rounded-control border border-brand-forest bg-white text-brand-ink text-xs font-bold hover:bg-brand-cream"
-          >
-            Berikutnya
-          </a>
-        ) : (
-          <span class="min-h-[44px] inline-flex items-center px-4 text-xs text-brand-muted">
-            Berikutnya
-          </span>
-        )}
-      </nav>
-    )}
+    <PaginationNav
+      spec={tableSpec}
+      state={tableState}
+      meta={paginationMeta}
+      ariaLabel="Navigasi halaman audit log"
+      itemLabel="transaksi"
+      class=""
+    />
   </div>
 </AppShell>
