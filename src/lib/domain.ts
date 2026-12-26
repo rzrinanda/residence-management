@@ -319,16 +319,39 @@ export function verifyAdminUsernameConfirmation(
 }
 
 export function isSameOriginPost(request: Request, url: URL): boolean {
+  const allowedOrigins = new Set<string>([url.origin]);
+
+  const rawProto = (request.headers.get('x-forwarded-proto') ?? '').split(',')[0]?.trim();
+  const proto = rawProto ? `${rawProto.replace(/:$/, '')}:` : url.protocol;
+
+  const hostHeader = (request.headers.get('host') ?? '').trim();
+  if (hostHeader) {
+    allowedOrigins.add(`${url.protocol}//${hostHeader}`);
+    allowedOrigins.add(`${proto}//${hostHeader}`);
+  }
+
+  const fwdHost = (request.headers.get('x-forwarded-host') ?? '').split(',')[0]?.trim();
+  if (fwdHost) {
+    allowedOrigins.add(`${proto}//${fwdHost}`);
+  }
+
+  // In local development, treat localhost and 127.0.0.1 on the exact same port as equivalent loopback origins
+  if (url.hostname === '127.0.0.1' || url.hostname === 'localhost') {
+    const portSuffix = url.port ? `:${url.port}` : '';
+    allowedOrigins.add(`${url.protocol}//localhost${portSuffix}`);
+    allowedOrigins.add(`${url.protocol}//127.0.0.1${portSuffix}`);
+  }
+
   const origin = request.headers.get('origin');
   if (origin) {
-    return origin === url.origin;
+    return allowedOrigins.has(origin);
   }
   const referer = request.headers.get('referer');
   if (!referer) {
     return false;
   }
   try {
-    return new URL(referer).origin === url.origin;
+    return allowedOrigins.has(new URL(referer).origin);
   } catch {
     return false;
   }

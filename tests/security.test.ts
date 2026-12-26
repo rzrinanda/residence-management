@@ -95,6 +95,25 @@ describe('Strict CSRF Origin/Referer check', () => {
     expect(isSameOriginPost(okReq, url)).toBe(true);
     expect(isSameOriginPost(badReq, url)).toBe(false);
   });
+
+  it('accepts localhost vs 127.0.0.1 loopback origin on the same port and reverse-proxy forwarded host', () => {
+    const devUrl = new URL('http://127.0.0.1:4321/api/auth/login');
+    const localhostReq = new Request(devUrl, {
+      method: 'POST',
+      headers: {
+        origin: 'http://localhost:4321',
+        host: 'localhost:4321',
+      },
+    });
+    const wrongPortReq = new Request(devUrl, {
+      method: 'POST',
+      headers: {
+        origin: 'http://localhost:9999',
+      },
+    });
+    expect(isSameOriginPost(localhostReq, devUrl)).toBe(true);
+    expect(isSameOriginPost(wrongPortReq, devUrl)).toBe(false);
+  });
 });
 
 describe('One-time activation token verification', () => {
